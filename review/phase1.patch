@@ -1,0 +1,934 @@
+--- a/lib/api-client-react/src/index.ts
++++ b/lib/api-client-react/src/index.ts
+@@ -1,6 +1,6 @@
+ export * from "./generated/api";
+ export * from "./generated/api.schemas";
+-export { customFetch, ApiError, setBaseUrl, setAuthTokenGetter, refreshAccessToken } from "./custom-fetch";
++export { customFetch, ApiError, setBaseUrl, setAuthTokenGetter, refreshAccessToken, resetAuthRequests } from "./custom-fetch";
+ export type { AuthTokenGetter, CustomFetchOptions } from "./custom-fetch";
+ export * from './generated/api';
+ export * from './generated/api.schemas';
+--- a/lib/api-client-react/src/custom-fetch.ts
++++ b/lib/api-client-react/src/custom-fetch.ts
+@@ -33,6 +33,14 @@
+ };
+ 
+ let _refreshPromise: Promise<string | null> | null = null;
++let sessionRequests = new AbortController();
++
++/** Invalidate both ordinary requests and token refreshes from the previous session. */
++export function resetAuthRequests(): void {
++  sessionRequests.abort();
++  sessionRequests = new AbortController();
++  _refreshPromise = null;
++}
+ 
+ function canUseLocalStorage(): boolean {
+   try {
+@@ -92,9 +100,7 @@
+ 
+   window.dispatchEvent(new Event("novamail-auth-expired"));
+ 
+-  if (window.location.pathname !== "/login") {
+-    window.location.assign("/login");
+-  }
++  // AuthProvider awaits query/cache cleanup before redirecting.
+ }
+ 
+ async function getAccessToken(): Promise<string | null> {
+@@ -128,7 +134,8 @@
+     return _refreshPromise;
+   }
+ 
+-  _refreshPromise = (async () => {
++  const sessionSignal = sessionRequests.signal;
++  const promise = (async () => {
+     const refreshToken = readStoredValue(REFRESH_TOKEN_KEY);
+ 
+     if (!refreshToken) {
+@@ -142,6 +149,7 @@
+ 
+     try {
+       response = await fetch(getRefreshUrl(), {
++        signal: sessionSignal,
+         method: "POST",
+ 
+         headers: {
+@@ -160,6 +168,7 @@
+       return null;
+     }
+ 
++    sessionSignal.throwIfAborted();
+     if (!response.ok) {
+       if (response.status === 400 || response.status === 401 || response.status === 403) {
+         clearStoredAuth();
+@@ -181,6 +190,7 @@
+       return null;
+     }
+ 
++    sessionSignal.throwIfAborted();
+     writeStoredValue(ACCESS_TOKEN_KEY, data.accessToken);
+ 
+     writeStoredValue(REFRESH_TOKEN_KEY, data.refreshToken);
+@@ -199,10 +209,11 @@
+ 
+     return data.accessToken;
+   })().finally(() => {
+-    _refreshPromise = null;
++    if (_refreshPromise === promise) _refreshPromise = null;
+   });
+ 
+-  return _refreshPromise;
++  _refreshPromise = promise;
++  return promise;
+ }
+ 
+ /**
+@@ -625,15 +636,37 @@
+   }
+ }
+ 
++function combineRequestSignals(signals: AbortSignal[]): { signal: AbortSignal; cleanup: () => void } {
++  if (typeof AbortSignal.any === "function") {
++    return { signal: AbortSignal.any(signals), cleanup: () => undefined };
++  }
++  const controller = new AbortController();
++  const cleanup = () => signals.forEach((signal) => signal.removeEventListener("abort", abort));
++  const abort = () => {
++    const source = signals.find((signal) => signal.aborted);
++    controller.abort(source?.reason);
++    cleanup();
++  };
++  for (const signal of signals) signal.addEventListener("abort", abort, { once: true });
++  if (signals.some((signal) => signal.aborted)) abort();
++  return { signal: controller.signal, cleanup };
++}
++
+ export async function customFetch<T = unknown>(
+   input: RequestInfo | URL,
+ 
+   options: CustomFetchOptions = {},
+ ): Promise<T> {
++  const sessionSignal = sessionRequests.signal;
+   input = applyBaseUrl(input);
+ 
+   const { responseType = "auto", headers: headersInit, ...init } = options;
+ 
++  const callerSignal = init.signal ?? (isRequest(input) ? input.signal : undefined);
++  const combined = combineRequestSignals(callerSignal ? [callerSignal, sessionSignal] : [sessionSignal]);
++  init.signal = combined.signal;
++  try {
++  init.signal.throwIfAborted();
+   const method = resolveMethod(input, init.method);
+ 
+   if (init.body != null && (method === "GET" || method === "HEAD")) {
+@@ -664,6 +697,7 @@
+     }
+   }
+ 
++  init.signal.throwIfAborted();
+   const requestInfo = {
+     method,
+     url: resolveUrl(input),
+@@ -677,11 +711,13 @@
+     headers,
+   });
+ 
++  init.signal.throwIfAborted();
+   const shouldTryRefresh =
+     response.status === 401 && !authorizationWasProvided && !isRefreshExcludedUrl(requestInfo.url);
+ 
+   if (shouldTryRefresh) {
+     const newAccessToken = await requestNewAccessToken();
++    init.signal.throwIfAborted();
+ 
+     if (newAccessToken) {
+       const retryHeaders = new Headers(headers);
+@@ -702,5 +738,10 @@
+     throw new ApiError(response, errorData, requestInfo);
+   }
+ 
+-  return (await parseSuccessBody(response, responseType, requestInfo)) as T;
+-}
++  const data = await parseSuccessBody(response, responseType, requestInfo);
++  init.signal.throwIfAborted();
++  return data as T;
++  } finally {
++    combined.cleanup();
++  }
++}
+--- a/artifacts/novamail-web/src/components/user-menu.tsx
++++ b/artifacts/novamail-web/src/components/user-menu.tsx
+@@ -29,8 +29,8 @@
+     logoutMutation.mutate(
+       { data: { refreshToken: refresh } },
+       {
+-        onSettled: () => {
+-          localLogout();
++        onSettled: async () => {
++          await localLogout();
+           setLocation("/login", { replace: true });
+         },
+       }
+--- a/artifacts/novamail-web/src/hooks/use-auth.tsx
++++ b/artifacts/novamail-web/src/hooks/use-auth.tsx
+@@ -1,12 +1,15 @@
+-import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+-import type { User } from "@workspace/api-client-react";
++import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
++import { resetAuthRequests, type User } from "@workspace/api-client-react";
++import { QueryClientProvider } from "@tanstack/react-query";
++import { clearSessionQueries, createSessionQueryClient } from "@/lib/session-query-client";
++import { clearBrowserCaches } from "@/lib/browser-cache";
+ 
+ interface AuthContextType {
+   user: User | null;
+   isAuthenticated: boolean;
+   accessToken: string | null;
+   login: (tokens: { accessToken: string; refreshToken: string }, user: User) => void;
+-  logout: () => void;
++  logout: () => Promise<void>;
+   updateUser: (user: User) => void;
+ }
+ 
+@@ -28,24 +31,46 @@
+     localStorage.getItem("novamail-access"),
+   );
+ 
++  const [queryClient, setQueryClient] = useState(() => createSessionQueryClient(user?.id ?? null));
++  const logoutPromise = useRef<Promise<void> | null>(null);
++
+   const login = useCallback(
+     (tokens: { accessToken: string; refreshToken: string }, nextUser: User) => {
++      // cancelQueries cancels synchronously; old callbacks retain only this old client.
++      void queryClient.cancelQueries();
++      queryClient.clear();
++      resetAuthRequests();
++      setQueryClient(createSessionQueryClient(nextUser.id));
+       setAccessToken(tokens.accessToken);
+       setUser(nextUser);
+       localStorage.setItem("novamail-access", tokens.accessToken);
+       localStorage.setItem("novamail-refresh", tokens.refreshToken);
+       localStorage.setItem("novamail-user", JSON.stringify(nextUser));
+     },
+-    [],
++    [queryClient],
+   );
+ 
+-  const logout = useCallback(() => {
+-    setAccessToken(null);
+-    setUser(null);
+-    localStorage.removeItem("novamail-access");
+-    localStorage.removeItem("novamail-refresh");
+-    localStorage.removeItem("novamail-user");
+-  }, []);
++  const logout = useCallback((): Promise<void> => {
++    if (logoutPromise.current) return logoutPromise.current;
++    const cleanup = async () => {
++      const cancelled = clearSessionQueries(queryClient);
++      resetAuthRequests();
++      await cancelled;
++      localStorage.removeItem("novamail-access");
++      localStorage.removeItem("novamail-refresh");
++      localStorage.removeItem("novamail-user");
++      sessionStorage.removeItem("novamail-access");
++      try {
++        await clearBrowserCaches();
++      } finally {
++        setQueryClient(createSessionQueryClient(null));
++        setAccessToken(null);
++        setUser(null);
++      }
++    };
++    logoutPromise.current = cleanup().finally(() => { logoutPromise.current = null; });
++    return logoutPromise.current;
++  }, [queryClient]);
+ 
+   const updateUser = useCallback((updatedUser: User) => {
+     setUser(updatedUser);
+@@ -53,7 +78,11 @@
+   }, []);
+ 
+   useEffect(() => {
+-    const handleExpired = () => logout();
++    const handleExpired = () => {
++      void logout().then(() => {
++        if (window.location.pathname !== "/login") window.location.assign("/login");
++      });
++    };
+     const handleRefreshed = (event: Event) => {
+       const detail = (event as CustomEvent<{ accessToken?: string; user?: User }>).detail;
+       if (detail?.accessToken) setAccessToken(detail.accessToken);
+@@ -79,7 +108,9 @@
+         updateUser,
+       }}
+     >
+-      {children}
++      <QueryClientProvider key={user?.id ?? "anonymous"} client={queryClient}>
++        {children}
++      </QueryClientProvider>
+     </AuthContext.Provider>
+   );
+ }
+--- a/artifacts/novamail-web/src/App.tsx
++++ b/artifacts/novamail-web/src/App.tsx
+@@ -1,4 +1,3 @@
+-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+ import { Toaster } from '@/components/ui/toaster';
+ import { TooltipProvider } from '@/components/ui/tooltip';
+ import NotFound from '@/pages/not-found';
+@@ -31,15 +30,6 @@
+ import EnterpriseSecurity from '@/pages/enterprise-security';
+ import CommerceHub from '@/pages/commerce-hub';
+ import DesktopNotifications from "@/pages/desktop-notifications";
+-
+-const queryClient = new QueryClient({
+-  defaultOptions: {
+-    queries: {
+-      retry: false,
+-      refetchOnWindowFocus: false,
+-    },
+-  },
+-});
+ 
+ function RealtimeBridge() {
+   const { isAuthenticated } = useAuth();
+@@ -135,7 +125,7 @@
+ 
+ function App() {
+   return (
+-    <QueryClientProvider client={queryClient}>
++
+       <ThemeProvider defaultTheme="system" storageKey="novamail-theme">
+         <I18nProvider>
+           <AuthProvider>
+@@ -149,7 +139,7 @@
+           </AuthProvider>
+         </I18nProvider>
+       </ThemeProvider>
+-    </QueryClientProvider>
++
+   );
+ }
+ 
+--- a/artifacts/novamail-web/src/main.tsx
++++ b/artifacts/novamail-web/src/main.tsx
+@@ -4,11 +4,11 @@
+ import App from "./App";
+ import "./index.css";
+ 
+-setAuthTokenGetter(() => sessionStorage.getItem("novamail-access"));
++setAuthTokenGetter(() => localStorage.getItem("novamail-access"));
+ 
+ if (typeof window !== "undefined" && "serviceWorker" in navigator) {
+   window.addEventListener("load", () => {
+-    void navigator.serviceWorker.register("/sw.js").catch(() => undefined);
++    void navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).catch(() => undefined);
+   });
+ }
+ 
+--- a/artifacts/novamail-web/src/pages/reset-password.tsx
++++ b/artifacts/novamail-web/src/pages/reset-password.tsx
+@@ -45,8 +45,8 @@
+ 
+   const mutation = useMutation({
+     mutationFn: (newPassword: string) => resetPassword(token, newPassword),
+-    onSuccess: () => {
+-      logout();
++    onSuccess: async () => {
++      await logout();
+       setRequestError(null);
+       setCompleted(true);
+     },
+--- a/artifacts/novamail-web/src/pages/settings.tsx
++++ b/artifacts/novamail-web/src/pages/settings.tsx
+@@ -293,9 +293,9 @@
+ 
+   const revokeMutation = useMutation({
+     mutationFn: (session: AuthSession) => revokeSession(session.id).then(() => session),
+-    onSuccess: (session) => {
++    onSuccess: async (session) => {
+       if (session.isCurrent) {
+-        logout();
++        await logout();
+         setLocation("/login");
+         return;
+       }
+@@ -313,9 +313,9 @@
+ 
+   const revokeAllMutation = useMutation({
+     mutationFn: (keepCurrentSession: boolean) => revokeAllSessions(keepCurrentSession),
+-    onSuccess: (_result, keepCurrentSession) => {
++    onSuccess: async (_result, keepCurrentSession) => {
+       if (!keepCurrentSession) {
+-        logout();
++        await logout();
+         setLocation("/login");
+         return;
+       }
+--- a/artifacts/novamail-web/public/sw.js
++++ b/artifacts/novamail-web/public/sw.js
+@@ -1,21 +1,53 @@
+-const CACHE_NAME = "zephyx-mail-shell-v5";
+-const SHELL = ["/", "/manifest.webmanifest"];
++const CACHE_VERSION = "__BUILD_CACHE_VERSION__";
++const CACHE_PREFIX = "zephyx-mail-";
++const CACHE_NAME = `${CACHE_PREFIX}shell-${CACHE_VERSION}`;
++const SHELL = ["/", "/manifest.webmanifest", "/favicon.svg", "/brand-mark.svg"];
++let cacheEpoch = 0;
++let cacheWrites = Promise.resolve();
++
++async function deleteCaches(keepCurrent = false) {
++  await Promise.all((await caches.keys())
++    .filter((name) => name.startsWith(CACHE_PREFIX) && (!keepCurrent || name !== CACHE_NAME))
++    .map((name) => caches.delete(name)));
++}
+ 
+ self.addEventListener("install", (event) => {
+   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));
+ });
+ 
+ self.addEventListener("activate", (event) => {
+-  event.waitUntil(self.clients.claim());
++  event.waitUntil(deleteCaches(true).then(() => self.clients.claim()));
+ });
+ 
++function isShellRequest(request) {
++  const url = new URL(request.url);
++  if (request.method !== "GET" || url.origin !== self.location.origin ||
++      request.headers.has("authorization") || request.credentials === "include" ||
++      url.pathname === "/api" || url.pathname.startsWith("/api/") || url.search) return false;
++  return SHELL.includes(url.pathname) ||
++    /^\/assets\/[^/]+-[A-Za-z0-9_-]{8,}\.(?:js|css|woff2?|ttf|png|jpe?g|webp|svg|ico)$/.test(url.pathname);
++}
++
+ self.addEventListener("fetch", (event) => {
+-  if (event.request.method !== "GET" || !event.request.url.startsWith(self.location.origin)) return;
+-  event.respondWith(fetch(event.request).then((response) => {
+-    const copy = response.clone();
+-    void caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+-    return response;
+-  }).catch(() => caches.match(event.request).then((cached) => cached || caches.match("/"))));
++  if (!isShellRequest(event.request)) return;
++  const epoch = cacheEpoch;
++  const response = fetch(event.request).then((result) => {
++    if (result.ok && !result.redirected && result.type !== "opaque" &&
++        !/no-store|private/i.test(result.headers.get("cache-control") || "")) {
++      const copy = result.clone();
++      cacheWrites = cacheWrites.then(async () => {
++        if (epoch !== cacheEpoch) return;
++        const cache = await caches.open(CACHE_NAME);
++        await cache.put(event.request, copy);
++      }).catch(() => undefined);
++    }
++    return result;
++  }).catch(async () => {
++    const cache = await caches.open(CACHE_NAME);
++    return (await cache.match(event.request)) || Response.error();
++  });
++  event.respondWith(response);
++  event.waitUntil(response.then(() => cacheWrites));
+ });
+ 
+ function safeNotificationPayload(raw) {
+@@ -41,6 +73,13 @@
+ });
+ 
+ self.addEventListener("message", (event) => {
++  if (event.data?.type === "CLEAR_CACHES") {
++    cacheEpoch += 1;
++    event.waitUntil(cacheWrites.then(() => deleteCaches()).then(() => {
++      event.ports[0]?.postMessage({ type: "CACHES_CLEARED" });
++    }));
++    return;
++  }
+   if (event.data?.type === "SHOW_NOTIFICATION" && self.registration.showNotification) {
+     const payload = safeNotificationPayload(event.data);
+     event.waitUntil(self.registration.showNotification(payload.title, {
+--- a/artifacts/novamail-web/vite.config.ts
++++ b/artifacts/novamail-web/vite.config.ts
+@@ -1,4 +1,6 @@
+ import path from "path";
++import { readFile, writeFile } from "node:fs/promises";
++import { createHash } from "node:crypto";
+ import react from "@vitejs/plugin-react";
+ import tailwindcss from "@tailwindcss/vite";
+ import { defineConfig } from "vite";
+@@ -20,6 +22,26 @@
+   base: basePath,
+ 
+   plugins: [
++    {
++      name: "version-shell-cache",
++      apply: "build",
++      async writeBundle(options, bundle) {
++        const workerPath = path.resolve(options.dir!, "sw.js");
++        const source = await readFile(workerPath, "utf8");
++        const hash = createHash("sha256");
++        for (const name of Object.keys(bundle).sort()) {
++          const output = bundle[name];
++          const bytes = output.type === "chunk" ? output.code : output.source;
++          hash.update(name).update("\0");
++          hash.update(createHash("sha256").update(bytes).digest());
++        }
++        // Include public shell files and the worker source, not just Rollup chunks.
++        for (const name of ["manifest.webmanifest", "favicon.svg", "brand-mark.svg", "sw.js"]) {
++          hash.update(name).update(createHash("sha256").update(await readFile(path.resolve(options.dir!, name))).digest());
++        }
++        await writeFile(workerPath, source.replace("__BUILD_CACHE_VERSION__", hash.digest("hex")));
++      },
++    },
+     react(),
+     tailwindcss(),
+     runtimeErrorOverlay(),
+--- /dev/null
++++ b/artifacts/novamail-web/src/lib/session-query-client.ts
+@@ -0,0 +1,37 @@
++import { QueryClient, hashKey, type QueryKey } from "@tanstack/react-query";
++
++// Append the scope so existing partial invalidation keys keep their meaning.
++// Each session owns a client: callbacks retaining an old client cannot affect a new one.
++export function createSessionQueryClient(userId: string | null): QueryClient {
++  const client = new QueryClient({
++    defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
++  });
++  const scope = { sessionUserId: userId };
++  const defaultQueryOptions = client.defaultQueryOptions.bind(client);
++  const scopedKey = (key: QueryKey): QueryKey => {
++    const last = key[key.length - 1];
++    if (last && typeof last === "object" && "sessionUserId" in last) {
++      return [...key.slice(0, -1), scope];
++    }
++    return [...key, scope];
++  };
++
++  client.defaultQueryOptions = (options) => {
++    const queryKey = scopedKey(options.queryKey);
++    return {
++      ...defaultQueryOptions(options),
++      queryHash: hashKey(queryKey),
++      queryKey: queryKey as typeof options.queryKey,
++    };
++  };
++  return client;
++}
++
++export async function clearSessionQueries(client: QueryClient): Promise<void> {
++  await client.cancelQueries();
++  client.clear();
++  // Late mutation callbacks may hold this client. Never let them repopulate it.
++  client.getQueryCache().subscribe((event) => {
++    if (event.type === "added") client.getQueryCache().remove(event.query);
++  });
++}
+--- /dev/null
++++ b/artifacts/novamail-web/src/lib/browser-cache.ts
+@@ -0,0 +1,21 @@
++const CACHE_PREFIX = "zephyx-mail-";
++
++export async function clearBrowserCaches(): Promise<void> {
++  if ("serviceWorker" in navigator && navigator.serviceWorker.controller) {
++    // Older workers may not understand the message. Always perform local cleanup too.
++    await new Promise<void>((resolve) => {
++      const channel = new MessageChannel();
++      const finish = () => {
++        clearTimeout(timeout);
++        channel.port1.close();
++        resolve();
++      };
++      const timeout = setTimeout(finish, 1500);
++      channel.port1.onmessage = finish;
++      navigator.serviceWorker.controller!.postMessage({ type: "CLEAR_CACHES" }, [channel.port2]);
++    });
++  }
++  if ("caches" in window) {
++    await Promise.all((await caches.keys()).filter((name) => name.startsWith(CACHE_PREFIX)).map((name) => caches.delete(name)));
++  }
++}
+--- /dev/null
++++ b/artifacts/novamail-web/tests/session-harness.tsx
+@@ -0,0 +1,34 @@
++import React from "react";
++import { createRoot } from "react-dom/client";
++import { useQuery, useQueryClient } from "@tanstack/react-query";
++import { customFetch, getListEmailsQueryKey, type User } from "@workspace/api-client-react";
++import { AuthProvider, useAuth } from "../src/hooks/use-auth";
++
++function Harness() {
++  const auth = useAuth();
++  const client = useQueryClient();
++  const mail = useQuery({
++    queryKey: getListEmailsQueryKey({ folder: "inbox" }),
++    queryFn: ({ signal }) => customFetch<{ owner: string }>("/api/emails", { signal }),
++    enabled: auth.isAuthenticated,
++  });
++  return <>
++    <button onClick={() => auth.login({ accessToken: "A", refreshToken: "refresh-A" }, { id: "A" } as User)}>Login A</button>
++    <button onClick={() => auth.login({ accessToken: "B", refreshToken: "refresh-B" }, { id: "B" } as User)}>Login B</button>
++    <button onClick={async () => {
++      await auth.logout();
++      document.getElementById("logout-status")!.textContent = "cleanup-complete";
++    }}>Logout</button>
++    <button onClick={() => void client.invalidateQueries({ queryKey: getListEmailsQueryKey() })}>Invalidate</button>
++    <button onClick={() => client.removeQueries({ queryKey: getListEmailsQueryKey() })}>Remove</button>
++    <button onClick={() => {
++      document.getElementById("cache-status")!.textContent = JSON.stringify(
++        client.getQueryCache().getAll().map((q) => ({ key: q.queryKey, data: q.state.data })),
++      );
++    }}>Inspect</button>
++    <div data-testid="account">{auth.user?.id ?? "anonymous"}</div>
++    <div data-testid="mail">{mail.data?.owner ?? "empty"}</div>
++  </>;
++}
++
++createRoot(document.getElementById("root")!).render(<AuthProvider><Harness /></AuthProvider>);
+--- /dev/null
++++ b/tests/e2e/session-cache.spec.ts
+@@ -0,0 +1,141 @@
++import { expect, test } from "@playwright/test";
++
++test.beforeEach(async ({ page }) => {
++  await page.route("**/stage1-harness", (route) => route.fulfill({
++    contentType: "text/html",
++    body: `<div id="root"></div><div id="logout-status"></div><pre id="cache-status"></pre>
++      <script type="module">
++        import RefreshRuntime from '/@react-refresh';
++        RefreshRuntime.injectIntoGlobalHook(window);
++        window.$RefreshReg$ = () => {};
++        window.$RefreshSig$ = () => (type) => type;
++        window.__vite_plugin_react_preamble_installed__ = true;
++        await import('/tests/session-harness.tsx');
++      </script>`,
++  }));
++  await page.route("**/api/emails", (route) => route.fulfill({
++    json: { owner: route.request().headers().authorization?.replace("Bearer ", "") },
++  }));
++  await page.goto("/stage1-harness");
++  await expect(page.getByRole("button", { name: "Login A" })).toBeVisible();
++});
++
++test("A → logout → B online; existing invalidation/removal keys still work", async ({ page }) => {
++  let requests = 0;
++  page.on("request", (request) => { if (request.url().endsWith("/api/emails")) requests += 1; });
++  await page.getByRole("button", { name: "Login A" }).click();
++  await expect(page.getByTestId("mail")).toHaveText("A");
++  await page.getByRole("button", { name: "Inspect" }).click();
++  await expect(page.locator("#cache-status")).toContainText('"sessionUserId":"A"');
++  const before = requests;
++  await page.getByRole("button", { name: "Invalidate" }).click();
++  await expect.poll(() => requests).toBeGreaterThan(before);
++  await page.getByRole("button", { name: "Remove", exact: true }).click();
++  await page.getByRole("button", { name: "Inspect" }).click();
++  await expect(page.locator("#cache-status")).toHaveText("[]");
++  await page.getByRole("button", { name: "Logout", exact: true }).click();
++  await expect(page.locator("#logout-status")).toHaveText("cleanup-complete");
++  await page.getByRole("button", { name: "Login B" }).click();
++  await expect(page.getByTestId("mail")).toHaveText("B");
++  await page.getByRole("button", { name: "Inspect" }).click();
++  await expect(page.locator("#cache-status")).not.toContainText('"A"');
++});
++
++test("A → logout → B offline never shows A, then recovers B online", async ({ page, context }) => {
++  await page.getByRole("button", { name: "Login A" }).click();
++  await expect(page.getByTestId("mail")).toHaveText("A");
++  await page.getByRole("button", { name: "Logout", exact: true }).click();
++  await expect(page.locator("#logout-status")).toHaveText("cleanup-complete");
++  await context.setOffline(true);
++  await page.getByRole("button", { name: "Login B" }).click();
++  await expect(page.getByTestId("account")).toHaveText("B");
++  await expect(page.getByTestId("mail")).toHaveText("empty");
++  await context.setOffline(false);
++  await page.getByRole("button", { name: "Invalidate" }).click();
++  await expect(page.getByTestId("mail")).toHaveText("B");
++});
++
++test("worker upgrade removes old caches; auth/non-shell requests never enter Cache Storage", async ({ page }) => {
++  await page.evaluate(async () => {
++    await caches.open("foreign-app-cache");
++    const old = await caches.open("zephyx-mail-shell-v5");
++    await old.put("/api/emails", new Response("PRIVATE_A"));
++    await navigator.serviceWorker.register("/sw.js");
++    await navigator.serviceWorker.ready;
++    if (!navigator.serviceWorker.controller) await new Promise<void>((resolve) => {
++      navigator.serviceWorker.addEventListener("controllerchange", () => resolve(), { once: true });
++    });
++  });
++  await expect.poll(() => page.evaluate(() => caches.keys())).not.toContain("zephyx-mail-shell-v5");
++  await page.evaluate(async () => {
++    await fetch("/api/emails", { headers: { Authorization: "Bearer A" } });
++    await fetch("/manifest.webmanifest?auth-test", { headers: { Authorization: "Bearer A" } });
++    await fetch("/favicon.svg?include-test", { credentials: "include" });
++    await fetch("/login");
++  });
++  const urls = await page.evaluate(async () => (await Promise.all((await caches.keys()).map(async (name) =>
++    (await (await caches.open(name)).keys()).map((request) => request.url),
++  ))).flat());
++  expect(urls.some((url) => /api\/|auth-test|include-test|\/login/.test(url))).toBe(false);
++  await page.getByRole("button", { name: "Logout", exact: true }).click();
++  await expect(page.locator("#logout-status")).toHaveText("cleanup-complete");
++  expect(await page.evaluate(() => caches.keys())).toEqual(["foreign-app-cache"]);
++});
++
++test("a delayed request from A cannot populate B's cache after logout", async ({ page }) => {
++  let release!: () => void;
++  const delayed = new Promise<void>((resolve) => { release = resolve; });
++  let finished!: () => void;
++  const oldRequestFinished = new Promise<void>((resolve) => { finished = resolve; });
++  await page.route("**/api/emails", async (route) => {
++    const owner = route.request().headers().authorization?.replace("Bearer ", "");
++    if (owner === "A") await delayed;
++    await route.fulfill({ json: { owner } }).catch(() => undefined);
++    if (owner === "A") finished();
++  });
++  const started = page.waitForRequest((request) => request.url().endsWith("/api/emails"));
++  await page.getByRole("button", { name: "Login A" }).click();
++  await started;
++  await page.getByRole("button", { name: "Logout", exact: true }).click();
++  await expect(page.locator("#logout-status")).toHaveText("cleanup-complete");
++  await page.getByRole("button", { name: "Login B" }).click();
++  await expect(page.getByTestId("mail")).toHaveText("B");
++  release();
++  await oldRequestFinished;
++  await page.getByRole("button", { name: "Inspect" }).click();
++  await expect(page.locator("#cache-status")).not.toContainText('"A"');
++  await expect(page.getByTestId("mail")).toHaveText("B");
++});
++
++test("live SW: A → API → logout → B → offline leaves no API or A content in Cache Storage", async ({ page, context }) => {
++  await page.evaluate(async () => {
++    await navigator.serviceWorker.register("/sw.js");
++    await navigator.serviceWorker.ready;
++    if (!navigator.serviceWorker.controller) await new Promise<void>((resolve) => {
++      navigator.serviceWorker.addEventListener("controllerchange", () => resolve(), { once: true });
++    });
++  });
++  expect(await page.evaluate(() => navigator.serviceWorker.controller?.state)).toBe("activated");
++  await page.getByRole("button", { name: "Login A" }).click();
++  await expect(page.getByTestId("mail")).toHaveText("A");
++  await page.getByRole("button", { name: "Logout", exact: true }).click();
++  await expect(page.locator("#logout-status")).toHaveText("cleanup-complete");
++  await page.getByRole("button", { name: "Login B" }).click();
++  await expect(page.getByTestId("mail")).toHaveText("B");
++  await context.setOffline(true);
++  await page.getByRole("button", { name: "Invalidate" }).click();
++  await expect(page.getByTestId("mail")).toHaveText("B");
++  const entries = await page.evaluate(async () => {
++    const result: { url: string; body: string }[] = [];
++    for (const name of await caches.keys()) {
++      const cache = await caches.open(name);
++      for (const request of await cache.keys()) {
++        result.push({ url: request.url, body: await (await cache.match(request))!.text() });
++      }
++    }
++    return result;
++  });
++  expect(entries.some((entry) => new URL(entry.url).pathname.startsWith("/api"))).toBe(false);
++  expect(entries.some((entry) => /"owner"\s*:\s*"A"|PRIVATE_A/.test(entry.body))).toBe(false);
++  expect(await page.evaluate(() => navigator.serviceWorker.controller?.state)).toBe("activated");
++});
+--- /dev/null
++++ b/tests/session-security.test.ts
+@@ -0,0 +1,203 @@
++import { getListEmailsQueryKey } from "../lib/api-client-react/src/generated/api";
++import assert from "node:assert/strict";
++import { test } from "node:test";
++import { readFileSync } from "node:fs";
++import vm from "node:vm";
++import { createSessionQueryClient, clearSessionQueries } from "../artifacts/novamail-web/src/lib/session-query-client";
++import { customFetch, resetAuthRequests, refreshAccessToken } from "../lib/api-client-react/src/custom-fetch";
++
++test("scoped keys preserve read/write, partial invalidation and removal", async () => {
++  const a = createSessionQueryClient("A");
++  const b = createSessionQueryClient("B");
++  const key = ["/api/emails", { folder: "inbox" }];
++  a.setQueryData(key, "private-A");
++  assert.equal(a.getQueryData(key), "private-A");
++  assert.equal(b.getQueryData(key), undefined);
++  assert.deepEqual(a.getQueryCache().getAll()[0].queryKey, [...key, { sessionUserId: "A" }]);
++  await a.invalidateQueries({ queryKey: ["/api/emails"] });
++  assert.equal(a.getQueryState(key)?.isInvalidated, true);
++  a.setQueriesData({ queryKey: ["/api/emails"] }, () => "updated-A");
++  assert.equal(a.getQueryData(key), "updated-A");
++  a.removeQueries({ queryKey: ["/api/emails"] });
++  assert.equal(a.getQueryData(key), undefined);
++  a.clear(); b.clear();
++});
++
++test("cancel precedes clear, aborts in-flight reads and blocks late cache writes", async () => {
++  const a = createSessionQueryClient("A");
++  let signal: AbortSignal | undefined;
++  let release!: (value: string) => void;
++  const pending = a.fetchQuery({ queryKey: ["mail"], queryFn: (context) => {
++    signal = context.signal;
++    return new Promise<string>((resolve) => { release = resolve; });
++  } }).catch(() => undefined);
++  await clearSessionQueries(a);
++  assert.equal(signal?.aborted, true);
++  release("private-A");
++  await pending;
++  a.setQueryData(["mail"], "late-mutation-A");
++  assert.equal(a.getQueryCache().getAll().length, 0);
++  const b = createSessionQueryClient("B");
++  assert.equal(b.getQueryData(["mail"]), undefined);
++  b.clear();
++});
++
++test("customFetch propagates cancellation and discards a late response", async () => {
++  const originalFetch = globalThis.fetch;
++  let release!: (value: Response) => void;
++  let signal: AbortSignal | null | undefined;
++  globalThis.fetch = async (_url, init) => {
++    signal = init?.signal;
++    return new Promise<Response>((resolve) => { release = resolve; });
++  };
++  try {
++    const request = customFetch("/api/emails");
++    await new Promise((resolve) => setTimeout(resolve, 0));
++    resetAuthRequests();
++    assert.equal(signal?.aborted, true);
++    release(Response.json({ private: "A" }));
++    await assert.rejects(request, { name: "AbortError" });
++  } finally { globalThis.fetch = originalFetch; resetAuthRequests(); }
++});
++
++test("a refresh finishing after logout cannot resurrect stored credentials", async () => {
++  const originalFetch = globalThis.fetch;
++  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
++  const values = new Map([["novamail-refresh", "old-A"]]);
++  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
++    getItem: (key: string) => values.get(key) ?? null,
++    setItem: (key: string, value: string) => values.set(key, value),
++    removeItem: (key: string) => values.delete(key),
++  } });
++  let release!: (value: Response) => void;
++  globalThis.fetch = async () => new Promise<Response>((resolve) => { release = resolve; });
++  try {
++    const request = refreshAccessToken();
++    resetAuthRequests();
++    values.clear();
++    release(Response.json({ accessToken: "late-A", refreshToken: "late-refresh-A" }));
++    await assert.rejects(request, { name: "AbortError" });
++    assert.equal(values.size, 0);
++  } finally {
++    globalThis.fetch = originalFetch;
++    if (descriptor) Object.defineProperty(globalThis, "localStorage", descriptor);
++    else Reflect.deleteProperty(globalThis, "localStorage");
++    resetAuthRequests();
++  }
++});
++
++test("worker excludes Authorization, include credentials, all API and non-shell paths", () => {
++  const handlers = new Map<string, (event: unknown) => void>();
++  vm.runInNewContext(readFileSync("artifacts/novamail-web/public/sw.js", "utf8"), {
++    self: { location: { origin: "https://mail.test" }, addEventListener: (name: string, handler: (event: unknown) => void) => handlers.set(name, handler) },
++    URL, Response,
++  });
++  for (const request of [
++    new Request("https://mail.test/api"),
++    new Request("https://mail.test/api/emails"),
++    new Request("https://mail.test/private"),
++    new Request("https://mail.test/manifest.webmanifest", { headers: { Authorization: "Bearer A" } }),
++    new Request("https://mail.test/favicon.svg", { credentials: "include" }),
++    new Request("https://mail.test.evil/manifest.webmanifest"),
++  ]) {
++    handlers.get("fetch")!({ request, respondWith: () => assert.fail(`Intercepted ${request.url}`) });
++  }
++});
++
++test("worker upgrade and logout purge caches, including a pending pre-logout write", async () => {
++  const handlers = new Map<string, (event: unknown) => void>();
++  const stores = new Map<string, Map<string, Response>>([
++    ["zephyx-mail-shell-v5", new Map([["/api/emails", new Response("private-A")]])],
++    ["another-old-cache", new Map()],
++  ]);
++  let release!: (response: Response) => void;
++  let claimed = false;
++  const caches = {
++    keys: async () => [...stores.keys()],
++    delete: async (name: string) => stores.delete(name),
++    open: async (name: string) => {
++      if (!stores.has(name)) stores.set(name, new Map());
++      const data = stores.get(name)!;
++      return {
++        put: async (request: Request, response: Response) => { data.set(request.url, response); },
++        match: async (request: Request) => data.get(request.url),
++      };
++    },
++  };
++  vm.runInNewContext(readFileSync("artifacts/novamail-web/public/sw.js", "utf8"), {
++    self: {
++      location: { origin: "https://mail.test" },
++      clients: { claim: async () => { claimed = true; } },
++      addEventListener: (name: string, handler: (event: unknown) => void) => handlers.set(name, handler),
++    },
++    caches, URL, Response,
++    fetch: () => new Promise<Response>((resolve) => { release = resolve; }),
++  });
++  let activation!: Promise<void>;
++  handlers.get("activate")!({ waitUntil: (promise: Promise<void>) => { activation = promise; } });
++  await activation;
++  assert.equal(claimed, true);
++  assert.deepEqual(await caches.keys(), ["another-old-cache"]);
++  let pending!: Promise<Response>;
++  let write!: Promise<void>;
++  handlers.get("fetch")!({
++    request: new Request("https://mail.test/manifest.webmanifest"),
++    respondWith: (promise: Promise<Response>) => { pending = promise; },
++    waitUntil: (promise: Promise<void>) => { write = promise; },
++  });
++  let cleanup!: Promise<void>;
++  let acknowledged = false;
++  handlers.get("message")!({
++    data: { type: "CLEAR_CACHES" },
++    ports: [{ postMessage: () => { acknowledged = true; } }],
++    waitUntil: (promise: Promise<void>) => { cleanup = promise; },
++  });
++  await cleanup;
++  release(new Response("safe-shell"));
++  await pending; await write;
++  assert.equal(acknowledged, true);
++  assert.deepEqual(await caches.keys(), ["another-old-cache"]);
++});
++
++
++test("generated invalidation key matches every mailbox variant in each client of the same user", async () => {
++  const sessions = [createSessionQueryClient("A"), createSessionQueryClient("A")];
++  const keys = [getListEmailsQueryKey({ folder: "inbox" }), getListEmailsQueryKey({ folder: "sent" })];
++  for (const client of sessions) {
++    for (const key of keys) client.setQueryData(key, "mail-A");
++    await client.invalidateQueries({ queryKey: getListEmailsQueryKey() });
++    for (const key of keys) assert.equal(client.getQueryState(key)?.isInvalidated, true);
++    client.clear();
++  }
++});
++
++test("AbortSignal.any fallback supports caller abort, logout and already-aborted signals", async () => {
++  const descriptor = Object.getOwnPropertyDescriptor(AbortSignal, "any")!;
++  const originalFetch = globalThis.fetch;
++  Object.defineProperty(AbortSignal, "any", { configurable: true, value: undefined });
++  try {
++    for (const mode of ["caller", "logout", "already"]) {
++      const caller = new AbortController();
++      let received: AbortSignal | null | undefined;
++      let release!: (response: Response) => void;
++      globalThis.fetch = async (_url, init) => {
++        received = init?.signal;
++        return new Promise<Response>((resolve) => { release = resolve; });
++      };
++      if (mode === "already") caller.abort();
++      const pending = customFetch("/api/emails", { signal: caller.signal });
++      const rejected = assert.rejects(pending, { name: "AbortError" });
++      if (mode !== "already") {
++        await new Promise((resolve) => setTimeout(resolve, 0));
++        if (mode === "caller") caller.abort(); else resetAuthRequests();
++        assert.equal(received?.aborted, true);
++        release(Response.json({ owner: "A" }));
++      }
++      await rejected;
++      resetAuthRequests();
++    }
++  } finally {
++    Object.defineProperty(AbortSignal, "any", descriptor);
++    globalThis.fetch = originalFetch;
++  }
++});

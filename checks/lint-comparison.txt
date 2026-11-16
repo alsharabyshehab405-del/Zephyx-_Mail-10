@@ -1,0 +1,4 @@
+Original: 349 errors, 24 warnings
+Original + phase3 only: 349 errors, 24 warnings
+All phases: 352 errors, 24 warnings
+Difference: artifacts/novamail-web/public/sw.js has 22 no-undef findings vs 19 originally. Existing ESLint config does not define Service Worker globals. Phase1 retained unchanged.

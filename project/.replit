@@ -1,0 +1,73 @@
+modules = ["nodejs-24", "postgresql-16", "python-base-3.13"]
+
+[deployment]
+build = "pnpm --filter @workspace/api-server run build && pnpm --filter @workspace/novamail-web run build"
+run = "./scripts/start-production.sh"
+router = "application"
+deploymentTarget = "autoscale"
+
+[deployment.postBuild]
+args = ["pnpm", "store", "prune"]
+env = { "CI" = "true" }
+
+[workflows]
+runButton = "artifacts/novamail-web: web"
+
+[[workflows.workflow]]
+name = "artifacts/novamail-web: web"
+mode = "sequential"
+author = "agent"
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "pnpm --filter @workspace/novamail-web run dev"
+cwd = "./artifacts/novamail-web"
+waitForPort = 18816
+ensurePreviewReachable = "/"
+router = "path"
+
+[workflows.workflow.tasks.env]
+PORT = "18816"
+BASE_PATH = "/"
+API_PROXY_TARGET = "http://127.0.0.1:8080"
+
+[workflows.workflow.metadata]
+outputType = "webview"
+artifactId = "artifacts/novamail-web"
+
+[[workflows.workflow]]
+name = "artifacts/api-server: API Server"
+mode = "sequential"
+author = "agent"
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "pnpm --filter @workspace/api-server run dev"
+cwd = "./artifacts/api-server"
+waitForPort = 8080
+ensurePreviewReachable = "/api/healthz"
+router = "path"
+
+[workflows.workflow.tasks.env]
+PORT = "8080"
+
+[workflows.workflow.metadata]
+outputType = "webview"
+artifactId = "3B4_FFSkEVBkAeYMFRJ2e"
+
+[agent]
+stack = "PNPM_WORKSPACE"
+expertMode = true
+
+[nix]
+channel = "stable-25_05"
+packages = ["psmisc", "python310", "rsync", "clamav", "iproute2"]
+
+[[ports]]
+localPort = 3000
+externalPort = 80
+
+[[ports]]
+localPort = 5173
+externalPort = 5173
+

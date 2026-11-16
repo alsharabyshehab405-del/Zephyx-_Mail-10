@@ -1,0 +1,2 @@
+Fontkit is distributed under the MIT License.
+Copyright (c) 2015 Devon Govett.

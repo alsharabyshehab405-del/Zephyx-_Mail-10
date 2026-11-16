@@ -1,0 +1,149 @@
+--- a/lib/api-client-react/src/custom-fetch.ts
++++ b/lib/api-client-react/src/custom-fetch.ts
+@@ -33,6 +33,14 @@
+ };
+ 
+ let _refreshPromise: Promise<string | null> | null = null;
++let sessionRequests = new AbortController();
++
++/** Invalidate both ordinary requests and token refreshes from the previous session. */
++export function resetAuthRequests(): void {
++  sessionRequests.abort();
++  sessionRequests = new AbortController();
++  _refreshPromise = null;
++}
+ 
+ function canUseLocalStorage(): boolean {
+   try {
+@@ -92,9 +100,7 @@
+ 
+   window.dispatchEvent(new Event("novamail-auth-expired"));
+ 
+-  if (window.location.pathname !== "/login") {
+-    window.location.assign("/login");
+-  }
++  // AuthProvider awaits query/cache cleanup before redirecting.
+ }
+ 
+ async function getAccessToken(): Promise<string | null> {
+@@ -128,7 +134,8 @@
+     return _refreshPromise;
+   }
+ 
+-  _refreshPromise = (async () => {
++  const sessionSignal = sessionRequests.signal;
++  const promise = (async () => {
+     const refreshToken = readStoredValue(REFRESH_TOKEN_KEY);
+ 
+     if (!refreshToken) {
+@@ -142,6 +149,7 @@
+ 
+     try {
+       response = await fetch(getRefreshUrl(), {
++        signal: sessionSignal,
+         method: "POST",
+ 
+         headers: {
+@@ -160,6 +168,7 @@
+       return null;
+     }
+ 
++    sessionSignal.throwIfAborted();
+     if (!response.ok) {
+       if (response.status === 400 || response.status === 401 || response.status === 403) {
+         clearStoredAuth();
+@@ -181,6 +190,7 @@
+       return null;
+     }
+ 
++    sessionSignal.throwIfAborted();
+     writeStoredValue(ACCESS_TOKEN_KEY, data.accessToken);
+ 
+     writeStoredValue(REFRESH_TOKEN_KEY, data.refreshToken);
+@@ -199,10 +209,11 @@
+ 
+     return data.accessToken;
+   })().finally(() => {
+-    _refreshPromise = null;
++    if (_refreshPromise === promise) _refreshPromise = null;
+   });
+ 
+-  return _refreshPromise;
++  _refreshPromise = promise;
++  return promise;
+ }
+ 
+ /**
+@@ -625,15 +636,37 @@
+   }
+ }
+ 
++function combineRequestSignals(signals: AbortSignal[]): { signal: AbortSignal; cleanup: () => void } {
++  if (typeof AbortSignal.any === "function") {
++    return { signal: AbortSignal.any(signals), cleanup: () => undefined };
++  }
++  const controller = new AbortController();
++  const cleanup = () => signals.forEach((signal) => signal.removeEventListener("abort", abort));
++  const abort = () => {
++    const source = signals.find((signal) => signal.aborted);
++    controller.abort(source?.reason);
++    cleanup();
++  };
++  for (const signal of signals) signal.addEventListener("abort", abort, { once: true });
++  if (signals.some((signal) => signal.aborted)) abort();
++  return { signal: controller.signal, cleanup };
++}
++
+ export async function customFetch<T = unknown>(
+   input: RequestInfo | URL,
+ 
+   options: CustomFetchOptions = {},
+ ): Promise<T> {
++  const sessionSignal = sessionRequests.signal;
+   input = applyBaseUrl(input);
+ 
+   const { responseType = "auto", headers: headersInit, ...init } = options;
+ 
++  const callerSignal = init.signal ?? (isRequest(input) ? input.signal : undefined);
++  const combined = combineRequestSignals(callerSignal ? [callerSignal, sessionSignal] : [sessionSignal]);
++  init.signal = combined.signal;
++  try {
++  init.signal.throwIfAborted();
+   const method = resolveMethod(input, init.method);
+ 
+   if (init.body != null && (method === "GET" || method === "HEAD")) {
+@@ -664,6 +697,7 @@
+     }
+   }
+ 
++  init.signal.throwIfAborted();
+   const requestInfo = {
+     method,
+     url: resolveUrl(input),
+@@ -677,11 +711,13 @@
+     headers,
+   });
+ 
++  init.signal.throwIfAborted();
+   const shouldTryRefresh =
+     response.status === 401 && !authorizationWasProvided && !isRefreshExcludedUrl(requestInfo.url);
+ 
+   if (shouldTryRefresh) {
+     const newAccessToken = await requestNewAccessToken();
++    init.signal.throwIfAborted();
+ 
+     if (newAccessToken) {
+       const retryHeaders = new Headers(headers);
+@@ -702,5 +738,10 @@
+     throw new ApiError(response, errorData, requestInfo);
+   }
+ 
+-  return (await parseSuccessBody(response, responseType, requestInfo)) as T;
+-}
++  const data = await parseSuccessBody(response, responseType, requestInfo);
++  init.signal.throwIfAborted();
++  return data as T;
++  } finally {
++    combined.cleanup();
++  }
++}

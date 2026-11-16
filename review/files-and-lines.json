@@ -1,0 +1,170 @@
+{
+  "1": [
+    {
+      "file": "lib/api-client-react/src/index.ts",
+      "lines": "1–6",
+      "new": false
+    },
+    {
+      "file": "lib/api-client-react/src/custom-fetch.ts",
+      "lines": "33–46, 100–106, 134–141, 149–155, 168–174, 190–196, 209–219, 636–672, 697–703, 711–723, 738–747",
+      "new": false
+    },
+    {
+      "file": "artifacts/novamail-web/src/components/user-menu.tsx",
+      "lines": "29–36",
+      "new": false
+    },
+    {
+      "file": "artifacts/novamail-web/src/hooks/use-auth.tsx",
+      "lines": "1–15, 31–76, 78–88, 108–116",
+      "new": false
+    },
+    {
+      "file": "artifacts/novamail-web/src/App.tsx",
+      "lines": "1–3, 30–35, 125–131, 139–145",
+      "new": false
+    },
+    {
+      "file": "artifacts/novamail-web/src/main.tsx",
+      "lines": "4–14",
+      "new": false
+    },
+    {
+      "file": "artifacts/novamail-web/src/pages/reset-password.tsx",
+      "lines": "45–52",
+      "new": false
+    },
+    {
+      "file": "artifacts/novamail-web/src/pages/settings.tsx",
+      "lines": "293–301, 313–321",
+      "new": false
+    },
+    {
+      "file": "artifacts/novamail-web/public/sw.js",
+      "lines": "1–53, 73–85",
+      "new": false
+    },
+    {
+      "file": "artifacts/novamail-web/vite.config.ts",
+      "lines": "1–6, 22–47",
+      "new": false
+    },
+    {
+      "file": "artifacts/novamail-web/src/lib/session-query-client.ts",
+      "lines": "1–37",
+      "new": true
+    },
+    {
+      "file": "artifacts/novamail-web/src/lib/browser-cache.ts",
+      "lines": "1–21",
+      "new": true
+    },
+    {
+      "file": "artifacts/novamail-web/tests/session-harness.tsx",
+      "lines": "1–34",
+      "new": true
+    },
+    {
+      "file": "tests/e2e/session-cache.spec.ts",
+      "lines": "1–141",
+      "new": true
+    },
+    {
+      "file": "tests/session-security.test.ts",
+      "lines": "1–203",
+      "new": true
+    }
+  ],
+  "2": [
+    {
+      "file": "docker-compose.production.yml",
+      "lines": "57–68, 70–76, 84–100, 108–124, 156–164",
+      "new": false
+    },
+    {
+      "file": "deploy/production.runtime.env.example",
+      "lines": "1–58",
+      "new": true
+    },
+    {
+      "file": "tests/production-compose.test.ts",
+      "lines": "1–87",
+      "new": true
+    }
+  ],
+  "3": [
+    {
+      "file": "artifacts/api-server/src/lib/clamav-instream.test.ts",
+      "lines": "10–16",
+      "new": false
+    },
+    {
+      "file": "artifacts/api-server/package.json",
+      "lines": "27–47, 52–62",
+      "new": false
+    },
+    {
+      "file": "package.json",
+      "lines": "25–45",
+      "new": false
+    },
+    {
+      "file": "pnpm-lock.yaml",
+      "lines": "72–78, 162–185, 189–197, 210–218, 225–248, 252–260, 285–305, 923–966, 1245–1270, 2383–2391, 2409–2417, 2601–2609, 2671–2735, 2941–2951, 2970–2978, 3077–3085, 3110–3124, 3218–3227, 3266–3274, 3435–3443, 3480–3488, 3759–3823, 3892–3900, 3931–3947, 3954–3976, 4095–4104, 4108–4121, 4177–4188, 4229–4246, 4286–4295, 4297–4306, 4507–4516, 4519–4538, 4556–4564, 4569–4578, 4602–4611, 4633–4641, 4820–4826, 4905–4914, 4938–4947, 4952–4964, 5130–5139, 5184–5193, 5365–5383, 5646–5654, 5676–5687, 5721–5730, 5760–5772, 5783–5798, 5813–5821, 5991–6000, 6080–6091, 6504–6555, 6945–6966, 8351–8358, 8552–8559, 8634–8730, 8951–8960, 8972–8984, 9103–9110, 9133–9150, 9249–9256, 9289–9296, 9420–9427, 9450–9457, 9630–9719, 9826–9833, 9867–9881, 9897–9907, 9942–9954, 10091–10100, 10112–10121, 10185–10196, 10250–10264, 10304–10318, 10697–10721, 10751–10760, 10762–10772, 10791–10800, 10814–10821, 10908–10914, 11038–11052, 11111–11120, 11122–11133, 11297–11304, 11370–11377, 11534–11546, 11846–11853, 11866–11875, 11902–11911, 11935–11951, 11954–11972, 12006–12015, 12160–12167, 12252–12259",
+      "new": false
+    },
+    {
+      "file": "pnpm-workspace.yaml",
+      "lines": "60–66",
+      "new": false
+    },
+    {
+      "file": ".github/workflows/ci.yml",
+      "lines": "87–94",
+      "new": false
+    },
+    {
+      "file": "artifacts/api-server/src/modules/enterprise/enterprise.service.ts",
+      "lines": "569–583",
+      "new": false
+    },
+    {
+      "file": "artifacts/api-server/src/pdf-renderer.ts",
+      "lines": "1",
+      "new": true
+    },
+    {
+      "file": "artifacts/api-server/build.mjs",
+      "lines": "17–23",
+      "new": false
+    },
+    {
+      "file": "scripts/test-production-pdf.mjs",
+      "lines": "1–33",
+      "new": true
+    }
+  ],
+  "4": [
+    {
+      "file": "artifacts/api-server/src/modules/admin/admin.service.ts",
+      "lines": "1–4, 109–155",
+      "new": false
+    },
+    {
+      "file": "artifacts/api-server/src/modules/emails/attachments.service.ts",
+      "lines": "1–5, 153–187, 192–199, 227–232, 241–288",
+      "new": false
+    },
+    {
+      "file": "artifacts/api-server/src/lib/serializable-transaction.ts",
+      "lines": "1–22",
+      "new": true
+    },
+    {
+      "file": "artifacts/api-server/src/phase4-concurrency.node-test.ts",
+      "lines": "1–178",
+      "new": true
+    }
+  ]
+}
