@@ -1,0 +1,230 @@
+import { createHash } from "node:crypto";
+import { and, eq } from "drizzle-orm";
+import {
+  db,
+  gmailConnectionsTable as accounts,
+  emailsTable,
+  type GmailConnection,
+} from "@workspace/db";
+import {
+  graphRequest,
+  isOutlookConfigured,
+  oauthError,
+  outlookConfig,
+  SCOPES,
+  seal,
+  tokenRequest,
+  unseal,
+} from "./outlook.oauth.js";
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+const owned = (userId: string, accountId?: string) =>
+  and(
+    eq(accounts.userId, userId),
+    eq(accounts.provider, "outlook"),
+    accountId ? eq(accounts.id, accountId) : undefined,
+  );
+export async function outlookStatus(userId: string) {
+  const rows = await db
+    .select({
+      id: accounts.id,
+      email: accounts.emailAddress,
+      name: accounts.displayName,
+      syncStatus: accounts.syncStatus,
+      lastSyncedAt: accounts.lastSyncedAt,
+    })
+    .from(accounts)
+    .where(owned(userId));
+  return { configured: isOutlookConfigured(), accounts: rows };
+}
+export async function completeOutlookConnection(userId: string, code: string, verifier: string) {
+  const tokens = await tokenRequest({
+    grant_type: "authorization_code",
+    code,
+    code_verifier: verifier,
+    redirect_uri: outlookConfig().redirectUri,
+  });
+  const profile = await graphRequest<{
+    id: string;
+    mail?: string;
+    userPrincipalName?: string;
+    displayName?: string;
+  }>("me?$select=id,mail,userPrincipalName,displayName", tokens.access_token);
+  const email = (profile.mail || profile.userPrincipalName || "").trim().toLowerCase();
+  if (!profile.id || !email.includes("@") || email.length > 255 || !tokens.refresh_token)
+    throw oauthError("Microsoft did not return a mailbox and offline access", 502);
+  const values = {
+    emailAddress: email,
+    gmailEmail: email,
+    displayName: profile.displayName?.slice(0, 255) ?? email,
+    encryptedAccessToken: seal(tokens.access_token),
+    encryptedRefreshToken: seal(tokens.refresh_token),
+    tokenExpiry: new Date(Date.now() + tokens.expires_in * 1000),
+    scope: tokens.scope ?? SCOPES,
+    scopes: tokens.scope ?? SCOPES,
+    tokenType: "Bearer",
+    syncStatus: "connected",
+    updatedAt: new Date(),
+  };
+  // Never transfer a mailbox from another local user during reconnect.
+  const saved = await db
+    .insert(accounts)
+    .values({ userId, provider: "outlook", externalAccountId: profile.id, ...values })
+    .onConflictDoUpdate({
+      target: [accounts.provider, accounts.externalAccountId],
+      set: values,
+      setWhere: eq(accounts.userId, userId),
+    })
+    .returning({ id: accounts.id });
+  if (!saved.length) throw oauthError("This Microsoft mailbox is linked to another user", 409);
+}
+async function freshToken(tx: Tx, account: GmailConnection, force = false) {
+  if (!force && account.tokenExpiry && account.tokenExpiry.getTime() > Date.now() + 60_000)
+    return unseal(account.encryptedAccessToken);
+  if (!account.encryptedRefreshToken) throw oauthError("Reconnect Microsoft account", 401);
+  const tokens = await tokenRequest({
+    grant_type: "refresh_token",
+    refresh_token: unseal(account.encryptedRefreshToken),
+  });
+  await tx
+    .update(accounts)
+    .set({
+      encryptedAccessToken: seal(tokens.access_token),
+      encryptedRefreshToken: tokens.refresh_token
+        ? seal(tokens.refresh_token)
+        : account.encryptedRefreshToken,
+      tokenExpiry: new Date(Date.now() + tokens.expires_in * 1000),
+      syncStatus: "connected",
+      updatedAt: new Date(),
+    })
+    .where(owned(account.userId, account.id));
+  return tokens.access_token;
+}
+type Recipient = { emailAddress?: { address?: string; name?: string } };
+export type OutlookMessage = {
+  id: string;
+  subject?: string;
+  from?: Recipient;
+  toRecipients?: Recipient[];
+  ccRecipients?: Recipient[];
+  body?: { content?: string; contentType?: string };
+  bodyPreview?: string;
+  receivedDateTime?: string;
+  internetMessageId?: string;
+  isRead?: boolean;
+  flag?: { flagStatus?: string };
+  hasAttachments?: boolean;
+};
+const addresses = (rows: Recipient[] = []) =>
+  rows
+    .filter((r) => r.emailAddress?.address)
+    .map((r) => ({
+      email: r.emailAddress!.address!.slice(0, 255),
+      name: r.emailAddress?.name ?? null,
+    }));
+export function importedMessage(userId: string, accountId: string, message: OutlookMessage) {
+  if (!message.id) throw oauthError("Microsoft returned an invalid message", 502);
+  const text =
+    message.body?.contentType?.toLowerCase() === "text"
+      ? (message.body.content ?? "")
+      : (message.bodyPreview ?? "");
+  const escaped = text.replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!,
+  );
+  const received = new Date(message.receivedDateTime ?? "");
+  return {
+    id: `outlook-${createHash("sha256")
+      .update(JSON.stringify([userId, accountId, message.id]))
+      .digest("hex")}`,
+    userId,
+    accountId,
+    subject: (message.subject ?? "(No subject)").slice(0, 998),
+    fromEmail: (message.from?.emailAddress?.address ?? "unknown@unknown.invalid").slice(0, 255),
+    fromName: message.from?.emailAddress?.name?.slice(0, 255) ?? null,
+    toAddresses: addresses(message.toRecipients),
+    ccAddresses: addresses(message.ccRecipients),
+    bodyText: text,
+    bodyHtml: `<p>${escaped.replace(/\n/g, "<br/>")}</p>`,
+    folder: "inbox" as const,
+    isRead: Boolean(message.isRead),
+    isStarred: message.flag?.flagStatus === "flagged",
+    status: "sent" as const,
+    messageId: message.internetMessageId ?? null,
+    labels: [
+      "Outlook · local copy",
+      ...(message.hasAttachments ? ["Attachments available in Outlook"] : []),
+    ],
+    sentAt: Number.isNaN(received.getTime()) ? new Date() : received,
+    createdAt: Number.isNaN(received.getTime()) ? new Date() : received,
+  };
+}
+export async function syncOutlook(userId: string, accountId: string) {
+  // Row lock serializes refresh-token rotation across instances and disconnects.
+  // Commit rotated tokens even when Graph fails; otherwise the old refresh token could be reused.
+  const result = await db.transaction(async (tx) => {
+    const [account] = await tx
+      .select()
+      .from(accounts)
+      .where(owned(userId, accountId))
+      .for("update");
+    if (!account) throw oauthError("Microsoft account not found", 404);
+    try {
+      let token = await freshToken(tx, account);
+      const params = new URLSearchParams({
+        $top: "50",
+        $orderby: "receivedDateTime desc",
+        $select:
+          "id,subject,from,toRecipients,ccRecipients,body,bodyPreview,receivedDateTime,internetMessageId,isRead,flag,hasAttachments",
+      });
+      const path = `me/mailFolders/inbox/messages?${params}`;
+      let page: { value: OutlookMessage[] };
+      try {
+        page = await graphRequest(path, token);
+      } catch (error) {
+        if ((error as { statusCode?: number }).statusCode !== 401) throw error;
+        const [latest] = await tx.select().from(accounts).where(owned(userId, accountId));
+        token = await freshToken(tx, latest!, true);
+        page = await graphRequest(path, token);
+      }
+      if (!Array.isArray(page.value)) throw oauthError("Invalid Microsoft mailbox response", 502);
+      let imported = 0;
+      for (const message of page.value.slice(0, 50)) {
+        // Imported copies remain local: subsequent sync never overwrites local edits or calls Gmail.
+        const inserted = await tx
+          .insert(emailsTable)
+          .values(importedMessage(userId, accountId, message))
+          .onConflictDoNothing({ target: emailsTable.id })
+          .returning({ id: emailsTable.id });
+        imported += inserted.length;
+      }
+      await tx
+        .update(accounts)
+        .set({ lastSyncedAt: new Date(), updatedAt: new Date() })
+        .where(owned(userId, accountId));
+      return { imported, checked: Math.min(page.value.length, 50) };
+    } catch (error) {
+      if ((error as { statusCode?: number }).statusCode === 401)
+        await tx
+          .update(accounts)
+          .set({ syncStatus: "revoked", updatedAt: new Date() })
+          .where(owned(userId, accountId));
+      return { error };
+    }
+  });
+  if ("error" in result) throw result.error;
+  return result;
+}
+export async function disconnectOutlook(userId: string, accountId: string) {
+  // Clearing credentials retains the account id and imported copies for account filtering.
+  await db
+    .update(accounts)
+    .set({
+      encryptedAccessToken: "",
+      encryptedRefreshToken: null,
+      tokenExpiry: null,
+      syncStatus: "revoked",
+      updatedAt: new Date(),
+    })
+    .where(owned(userId, accountId));
+}

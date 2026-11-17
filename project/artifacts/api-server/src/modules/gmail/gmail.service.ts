@@ -396,8 +396,8 @@ async function getConnection(userId: string, accountId?: string): Promise<GmailC
     .select()
     .from(gmailConnectionsTable)
     .where(accountId
-      ? and(eq(gmailConnectionsTable.userId, userId), eq(gmailConnectionsTable.id, accountId))
-      : eq(gmailConnectionsTable.userId, userId))
+      ? and(and(eq(gmailConnectionsTable.userId, userId), eq(gmailConnectionsTable.provider, "gmail")), eq(gmailConnectionsTable.id, accountId))
+      : and(eq(gmailConnectionsTable.userId, userId), eq(gmailConnectionsTable.provider, "gmail")))
     .orderBy(gmailConnectionsTable.createdAt)
     .limit(1);
 
@@ -408,7 +408,7 @@ export async function listGmailConnections(userId: string) {
   const rows = await db
     .select({ id: gmailConnectionsTable.id, provider: gmailConnectionsTable.provider, externalAccountId: gmailConnectionsTable.externalAccountId, emailAddress: gmailConnectionsTable.emailAddress, displayName: gmailConnectionsTable.displayName, scopes: gmailConnectionsTable.scopes, syncStatus: gmailConnectionsTable.syncStatus, lastSyncedAt: gmailConnectionsTable.lastSyncedAt, createdAt: gmailConnectionsTable.createdAt })
     .from(gmailConnectionsTable)
-    .where(eq(gmailConnectionsTable.userId, userId))
+    .where(and(eq(gmailConnectionsTable.userId, userId), eq(gmailConnectionsTable.provider, "gmail")))
     .orderBy(gmailConnectionsTable.createdAt);
   return rows.map((row) => ({ ...row, lastSyncedAt: row.lastSyncedAt?.toISOString() ?? null, createdAt: row.createdAt.toISOString() }));
 }
@@ -691,7 +691,7 @@ export async function completeGmailConnection(code: string, state: string) {
     const [existing] = await db
       .select()
       .from(gmailConnectionsTable)
-      .where(and(eq(gmailConnectionsTable.userId, oauthState.sub), eq(gmailConnectionsTable.gmailEmail, gmailEmail)))
+      .where(and(and(eq(gmailConnectionsTable.userId, oauthState.sub), eq(gmailConnectionsTable.provider, "gmail")), eq(gmailConnectionsTable.gmailEmail, gmailEmail)))
       .limit(1);
     const sameMailbox = existing?.gmailEmail.toLowerCase() === gmailEmail;
     const encryptedRefreshToken = tokens.refresh_token
@@ -743,7 +743,7 @@ export async function completeGmailConnection(code: string, state: string) {
             await db
               .select()
               .from(gmailConnectionsTable)
-              .where(and(eq(gmailConnectionsTable.userId, oauthState.sub), eq(gmailConnectionsTable.gmailEmail, gmailEmail)))
+              .where(and(and(eq(gmailConnectionsTable.userId, oauthState.sub), eq(gmailConnectionsTable.provider, "gmail")), eq(gmailConnectionsTable.gmailEmail, gmailEmail)))
               .limit(1)
           )[0];
 
@@ -772,7 +772,7 @@ export async function disconnectGmail(userId: string, accountId?: string): Promi
         .delete(gmailConnectionsTable)
         .where(
           and(
-            eq(gmailConnectionsTable.userId, userId),
+            and(eq(gmailConnectionsTable.userId, userId), eq(gmailConnectionsTable.provider, "gmail")),
             eq(gmailConnectionsTable.id, accountId),
           ),
         );
@@ -782,7 +782,7 @@ export async function disconnectGmail(userId: string, accountId?: string): Promi
     const connections = await db
       .select({ id: gmailConnectionsTable.id })
       .from(gmailConnectionsTable)
-      .where(eq(gmailConnectionsTable.userId, userId));
+      .where(and(eq(gmailConnectionsTable.userId, userId), eq(gmailConnectionsTable.provider, "gmail")));
 
     if (connections.length === 0) {
       return;
@@ -799,7 +799,7 @@ export async function disconnectGmail(userId: string, accountId?: string): Promi
       .delete(gmailConnectionsTable)
       .where(
         and(
-          eq(gmailConnectionsTable.userId, userId),
+          and(eq(gmailConnectionsTable.userId, userId), eq(gmailConnectionsTable.provider, "gmail")),
           eq(gmailConnectionsTable.id, connections[0]!.id),
         ),
       );
@@ -1559,7 +1559,7 @@ export async function syncGmailFromPushNotification(
       accountId: gmailConnectionsTable.id,
     })
     .from(gmailConnectionsTable)
-    .where(eq(gmailConnectionsTable.gmailEmail, normalizedEmail))
+    .where(and(eq(gmailConnectionsTable.gmailEmail, normalizedEmail), eq(gmailConnectionsTable.provider, "gmail")))
     .limit(1);
 
   if (!connection) {

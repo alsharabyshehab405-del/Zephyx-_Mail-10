@@ -15,16 +15,4 @@ export interface MailProviderAdapter {
   disconnect(accountId: string): Promise<void>;
 }
 
-/** Microsoft Graph OAuth is intentionally not implemented in v5. */
-export const outlookAdapter: MailProviderAdapter = {
-  provider: "outlook",
-  async getAuthorizationUrl() {
-    throw Object.assign(new Error("Outlook integration is not configured"), { statusCode: 501 });
-  },
-  async sync() {
-    throw Object.assign(new Error("Outlook integration is not configured"), { statusCode: 501 });
-  },
-  async disconnect() {
-    throw Object.assign(new Error("Outlook integration is not configured"), { statusCode: 501 });
-  },
-};
+// Outlook is implemented by modules/outlook; its controller requires user-scoped authorization.

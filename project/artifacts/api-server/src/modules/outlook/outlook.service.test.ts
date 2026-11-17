@@ -1,0 +1,187 @@
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { readFile, readdir } from "node:fs/promises";
+import { eq } from "drizzle-orm";
+import * as schema from "@workspace/db/schema";
+const fixture = await vi.hoisted(async () => {
+  const { PGlite } = await import("@electric-sql/pglite");
+  const { pg_trgm } = await import("@electric-sql/pglite/contrib/pg_trgm");
+  const { drizzle } = await import("drizzle-orm/pglite");
+  const schema = await import("@workspace/db/schema");
+  const client = new PGlite({ extensions: { pg_trgm } });
+  return { client, db: drizzle(client, { schema }) };
+});
+vi.mock("@workspace/db", async () => ({
+  ...(await import("@workspace/db/schema")),
+  db: fixture.db,
+}));
+import {
+  completeOutlookConnection,
+  disconnectOutlook,
+  outlookStatus,
+  syncOutlook,
+} from "./outlook.service.js";
+import { seal, unseal } from "./outlook.oauth.js";
+const accounts = schema.gmailConnectionsTable;
+beforeAll(async () => {
+  const root = new URL("../../../prisma/migrations/", import.meta.url);
+  for (const folder of (await readdir(root)).sort()) {
+    if (folder === "migration_lock.toml") continue;
+    await fixture.client.exec(await readFile(new URL(`${folder}/migration.sql`, root), "utf8"));
+  }
+}, 60_000);
+beforeEach(async () => {
+  vi.stubEnv("ENABLE_OUTLOOK", "true");
+  vi.stubEnv("MICROSOFT_CLIENT_ID", "client");
+  vi.stubEnv("MICROSOFT_CLIENT_SECRET", "secret");
+  vi.stubEnv("MICROSOFT_TOKEN_ENCRYPTION_KEY", "ab".repeat(32));
+  vi.stubEnv("MICROSOFT_REDIRECT_URI", "https://app.example/api/auth/microsoft/callback");
+  vi.stubEnv("NOVAMAIL_WEB_URL", "https://app.example");
+  await fixture.client.exec("TRUNCATE TABLE users CASCADE");
+  await fixture.db.insert(schema.usersTable).values(
+    ["alice", "bob"].map((id) => ({
+      id,
+      email: `${id}@example.com`,
+      passwordHash: "test",
+      firstName: id,
+      lastName: "Test",
+    })),
+  );
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+afterAll(async () => fixture.client.close());
+async function account(provider = "outlook", expired = false) {
+  const [row] = await fixture.db
+    .insert(accounts)
+    .values({
+      id: "account-1",
+      userId: "alice",
+      provider,
+      externalAccountId: "external-1",
+      emailAddress: "alice@outlook.com",
+      gmailEmail: "alice@outlook.com",
+      encryptedAccessToken: seal("access-old"),
+      encryptedRefreshToken: seal("refresh-old"),
+      tokenExpiry: new Date(Date.now() + (expired ? -1000 : 3600000)),
+    })
+    .returning();
+  return row!;
+}
+const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
+it("rejects cross-user and Gmail-account sync before making network requests", async () => {
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  await account("gmail");
+  await expect(syncOutlook("alice", "account-1")).rejects.toMatchObject({ statusCode: 404 });
+  await expect(syncOutlook("bob", "account-1")).rejects.toMatchObject({ statusCode: 404 });
+  expect(fetch).not.toHaveBeenCalled();
+});
+it("imports safely, deduplicates, and preserves edits without using Gmail ids", async () => {
+  await account();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() =>
+      Promise.resolve(
+        json({
+          value: [
+            {
+              id: "m1",
+              subject: "Hello",
+              body: { contentType: "text", content: "<script>alert(1)</script>" },
+              receivedDateTime: "2026-01-01T12:00:00Z",
+              from: { emailAddress: { address: "sender@example.com" } },
+            },
+          ],
+        }),
+      ),
+    ),
+  );
+  expect(await syncOutlook("alice", "account-1")).toMatchObject({ imported: 1 });
+  const [mail] = await fixture.db.select().from(schema.emailsTable);
+  expect(mail!.bodyHtml).not.toContain("<script>");
+  expect(mail!.gmailMessageId).toBeNull();
+  await fixture.db
+    .update(schema.emailsTable)
+    .set({ folder: "archive", isRead: true })
+    .where(eq(schema.emailsTable.id, mail!.id));
+  expect(await syncOutlook("alice", "account-1")).toMatchObject({ imported: 0 });
+  const [again] = await fixture.db.select().from(schema.emailsTable);
+  expect(again!.folder).toBe("archive");
+  expect(again!.isRead).toBe(true);
+});
+it("persists rotated refresh tokens even if the mailbox API later fails", async () => {
+  await account("outlook", true);
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(
+      json({ access_token: "new-access", refresh_token: "new-refresh", expires_in: 3600 }),
+    )
+    .mockResolvedValueOnce(json({ error: "unavailable" }, 503));
+  vi.stubGlobal("fetch", fetch);
+  await expect(syncOutlook("alice", "account-1")).rejects.toMatchObject({ statusCode: 502 });
+  const [saved] = await fixture.db.select().from(accounts);
+  expect(unseal(saved!.encryptedRefreshToken!)).toBe("new-refresh");
+});
+it("marks revoked refresh grants as requiring reconnection", async () => {
+  await account("outlook", true);
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json({ error: "invalid_grant" }, 400)));
+  await expect(syncOutlook("alice", "account-1")).rejects.toMatchObject({ statusCode: 401 });
+  expect((await outlookStatus("alice")).accounts[0]!.syncStatus).toBe("revoked");
+});
+it("disconnect is owner-scoped and clears tokens without deleting local copies", async () => {
+  await account();
+  await disconnectOutlook("bob", "account-1");
+  expect((await outlookStatus("alice")).accounts[0]!.syncStatus).toBe("connected");
+  await disconnectOutlook("alice", "account-1");
+  const [saved] = await fixture.db.select().from(accounts);
+  expect(saved!.encryptedAccessToken).toBe("");
+  expect(saved!.encryptedRefreshToken).toBeNull();
+  expect(saved!.syncStatus).toBe("revoked");
+});
+it("cannot take over another user's Microsoft mailbox on callback", async () => {
+  await account();
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(
+      json({ access_token: "new", refresh_token: "refresh", expires_in: 3600 }),
+    )
+    .mockResolvedValueOnce(json({ id: "external-1", mail: "alice@outlook.com" }));
+  vi.stubGlobal("fetch", fetch);
+  await expect(completeOutlookConnection("bob", "code", "verifier")).rejects.toMatchObject({
+    statusCode: 409,
+  });
+  const [saved] = await fixture.db.select().from(accounts);
+  expect(saved!.userId).toBe("alice");
+  expect(unseal(saved!.encryptedAccessToken)).toBe("access-old");
+});
+it("saves a new connection encrypted and reconnects it without adding a duplicate", async () => {
+  const fetch = vi
+    .fn()
+    .mockImplementation((url: string) =>
+      Promise.resolve(
+        String(url).includes("/token")
+          ? json({ access_token: "new-access", refresh_token: "new-refresh", expires_in: 3600 })
+          : json({ id: "ms-id", mail: "Alice@Outlook.com", displayName: "Alice" }),
+      ),
+    );
+  vi.stubGlobal("fetch", fetch);
+  await completeOutlookConnection("alice", "code-1", "verifier");
+  await completeOutlookConnection("alice", "code-2", "verifier");
+  const rows = await fixture.db.select().from(accounts);
+  expect(rows).toHaveLength(1);
+  expect(rows[0]!.provider).toBe("outlook");
+  expect(rows[0]!.emailAddress).toBe("alice@outlook.com");
+  expect(rows[0]!.encryptedAccessToken).not.toBe("new-access");
+  expect(unseal(rows[0]!.encryptedRefreshToken!)).toBe("new-refresh");
+});
+it("keeps a connection usable after a temporary Microsoft token endpoint failure", async () => {
+  await account("outlook", true);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue(json({ error: "temporarily_unavailable" }, 503)),
+  );
+  await expect(syncOutlook("alice", "account-1")).rejects.toMatchObject({ statusCode: 502 });
+  expect((await outlookStatus("alice")).accounts[0]!.syncStatus).toBe("connected");
+});

@@ -2,7 +2,7 @@ import type { NextFunction, Request, Response } from "express";
 import { writeAuditLog } from "../lib/audit.js";
 import type { AuthenticatedRequest } from "./auth.js";
 
-const sensitivePath = /\/api\/(auth|gmail|admin)|\/api\/emails(?:\/[^/]+)?(?:\/export)?|\/api\/users(?:\/[^/]+)?(?:\/password|\/2fa|\/sessions|\/export)?/i;
+const sensitivePath = /\/api\/(auth|gmail|outlook|admin)|\/api\/emails(?:\/[^/]+)?(?:\/export)?|\/api\/users(?:\/[^/]+)?(?:\/password|\/2fa|\/sessions|\/export)?/i;
 
 export function auditSensitiveRequests(req: Request, res: Response, next: NextFunction): void {
   if (!sensitivePath.test(req.path) || ["GET", "HEAD", "OPTIONS"].includes(req.method)) {

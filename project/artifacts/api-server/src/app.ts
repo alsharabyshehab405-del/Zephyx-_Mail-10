@@ -64,6 +64,7 @@ app.use(
 
         return (
           path === "/api/auth/google/callback" ||
+          path === "/api/auth/microsoft/callback" ||
           path === "/api/gmail/push"
         );
       },

@@ -1,0 +1,29 @@
+{
+  "root": "/home/runner/workspace/project",
+  "new_files": [
+    "artifacts/api-server/src/modules/outlook/outlook.controller.test.ts",
+    "artifacts/api-server/src/modules/outlook/outlook.controller.ts",
+    "artifacts/api-server/src/modules/outlook/outlook.oauth.test.ts",
+    "artifacts/api-server/src/modules/outlook/outlook.oauth.ts",
+    "artifacts/api-server/src/modules/outlook/outlook.service.test.ts",
+    "artifacts/api-server/src/modules/outlook/outlook.service.ts",
+    "artifacts/novamail-web/src/components/outlook-settings.tsx",
+    "docs/MICROSOFT-SETUP-AR.md"
+  ],
+  "replaced_files": [
+    ".env.example",
+    "artifacts/api-server/package.json",
+    "artifacts/api-server/src/app.ts",
+    "artifacts/api-server/src/lib/production-config.ts",
+    "artifacts/api-server/src/middlewares/audit-sensitive.ts",
+    "artifacts/api-server/src/modules/gmail/gmail.service.ts",
+    "artifacts/api-server/src/modules/gmail/provider-adapter.ts",
+    "artifacts/api-server/src/modules/privacy/privacy.controller.ts",
+    "artifacts/api-server/src/modules/productivity/productivity.service.ts",
+    "artifacts/api-server/src/modules/security/threat-protection.service.ts",
+    "artifacts/api-server/src/routes/index.ts",
+    "artifacts/novamail-web/src/pages/settings.tsx",
+    "lib/db/package.json",
+    "pnpm-lock.yaml"
+  ]
+}

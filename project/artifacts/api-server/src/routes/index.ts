@@ -1,3 +1,4 @@
+import { microsoftOAuthCallback, outlookRouter } from "../modules/outlook/outlook.controller.js";
 import type { Express } from "express";
 import { chatRouter } from "./chat.js";
 import { authRouter } from "../modules/auth/auth.controller.js";
@@ -21,6 +22,8 @@ export function registerRoutes(app: Express): void {
   // Google redirects here without a NovaMail bearer token; the signed OAuth state
   // securely identifies the user who initiated the connection.
   app.get("/api/auth/google/callback", gmailOAuthCallback);
+  app.get("/api/auth/microsoft/callback", microsoftOAuthCallback);
+  app.use("/api/outlook", outlookRouter());
 
   // Authentication rate limits are applied per sensitive route in authRouter.
   app.use("/api/auth", authRouter());

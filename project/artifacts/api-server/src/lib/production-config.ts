@@ -1,3 +1,4 @@
+import { outlookConfig } from "../modules/outlook/outlook.oauth.js";
 const BASE_PRODUCTION_SECRETS = ["JWT_ACCESS_SECRET", "JWT_REFRESH_SECRET", "SESSION_IP_HASH_SECRET"] as const;
 const forbidden = new Set(["", "changeme", "change-me", "secret", "password", "your-secret", "undefined", "null"]);
 const truthy = new Set(["true", "1"]);
@@ -5,6 +6,7 @@ const falsy = new Set(["false", "0"]);
 
 export type FeatureFlag =
   | "ENABLE_GMAIL"
+  | "ENABLE_OUTLOOK"
   | "ENABLE_2FA"
   | "ENABLE_NOTIFICATIONS"
   | "ENABLE_RATE_LIMITING"
@@ -59,6 +61,9 @@ export function validateProductionSecrets(env: NodeJS.ProcessEnv = process.env):
 
   const enable2fa = featureEnabled("ENABLE_2FA", env);
   const enableGmail = featureEnabled("ENABLE_GMAIL", env);
+  if (featureEnabled("ENABLE_OUTLOOK", env)) {
+    try { outlookConfig(env); } catch (error) { failures.push((error as Error).message); }
+  }
   const enableNotifications = featureEnabled("ENABLE_NOTIFICATIONS", env);
   const attachmentScanning = featureEnabled("ATTACHMENT_SCANNING_ENABLED", env);
   const fcm = featureEnabled("FCM_ENABLED", env);

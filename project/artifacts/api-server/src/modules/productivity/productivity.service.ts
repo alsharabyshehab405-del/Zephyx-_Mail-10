@@ -1,3 +1,4 @@
+import { isOutlookConfigured } from "../outlook/outlook.oauth.js";
 import { and, desc, eq, gt, gte, ilike, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { meetingSuggestion } from "./meeting-parser.js";
 import { escapeLike, parseWorkspaceQuery } from "./workspace-query.js";
@@ -49,7 +50,7 @@ export async function listProductivityAccounts(userId: string) {
   return {
     activeAccountId: preferences.activeAccountId ?? "all",
     accounts: [{ id: "local", provider: "local", externalAccountId: "local", emailAddress: user?.email ?? "", displayName: user?.displayName ?? null, syncStatus: "connected", lastSyncedAt: null, createdAt: null }, ...connections.map((account) => ({ ...account, lastSyncedAt: account.lastSyncedAt?.toISOString() ?? null, createdAt: account.createdAt.toISOString() }))],
-    providerAvailability: { gmail: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET), outlook: false, calendar: false, smtp: Boolean(process.env.SMTP_HOST) },
+    providerAvailability: { gmail: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET), outlook: isOutlookConfigured(), calendar: false, smtp: Boolean(process.env.SMTP_HOST) },
   };
 }
 

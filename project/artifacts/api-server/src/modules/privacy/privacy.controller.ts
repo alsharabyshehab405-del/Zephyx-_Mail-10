@@ -1,3 +1,4 @@
+import { isOutlookConfigured } from "../outlook/outlook.oauth.js";
 import { and, desc, eq, gt } from "drizzle-orm";
 import { Router } from "express";
 import {
@@ -34,7 +35,7 @@ export async function getPrivacyCenterState(ownerId: string) {
   const [sessions, accessLog, connections, devices, pushPreference] = await Promise.all([
     db.select({ id: refreshTokensTable.id, deviceName: refreshTokensTable.deviceName, userAgent: refreshTokensTable.userAgent, createdAt: refreshTokensTable.createdAt, lastUsedAt: refreshTokensTable.lastUsedAt }).from(refreshTokensTable).where(and(eq(refreshTokensTable.userId, ownerId), eq(refreshTokensTable.revoked, false), gt(refreshTokensTable.expiresAt, now))).orderBy(desc(refreshTokensTable.lastUsedAt), desc(refreshTokensTable.createdAt)).limit(20),
     db.select({ id: auditLogsTable.id, action: auditLogsTable.action, targetType: auditLogsTable.targetType, success: auditLogsTable.success, createdAt: auditLogsTable.createdAt }).from(auditLogsTable).where(eq(auditLogsTable.userId, ownerId)).orderBy(desc(auditLogsTable.createdAt)).limit(30),
-    db.select({ syncStatus: gmailConnectionsTable.syncStatus }).from(gmailConnectionsTable).where(eq(gmailConnectionsTable.userId, ownerId)),
+    db.select({ provider: gmailConnectionsTable.provider, syncStatus: gmailConnectionsTable.syncStatus }).from(gmailConnectionsTable).where(eq(gmailConnectionsTable.userId, ownerId)),
     db.select({ isActive: deviceRegistrationsTable.isActive }).from(deviceRegistrationsTable).where(eq(deviceRegistrationsTable.userId, ownerId)),
     db.select({ pushEnabled: notificationPreferencesTable.pushEnabled }).from(notificationPreferencesTable).where(eq(notificationPreferencesTable.userId, ownerId)).limit(1),
   ]);
@@ -60,8 +61,8 @@ export async function getPrivacyCenterState(ownerId: string) {
     accessLog: accessLog.map((entry) => ({ ...entry, createdAt: entry.createdAt.toISOString() })),
     providers: {
       ai: aiConfigured ? "connected" as const : "not_configured" as const,
-      gmail: gmailConfigured && connections.some((connection) => connection.syncStatus === "connected") ? "connected" as const : "not_configured" as const,
-      outlook: "not_configured" as const,
+      gmail: gmailConfigured && connections.some((connection) => connection.provider === "gmail" && connection.syncStatus === "connected") ? "connected" as const : "not_configured" as const,
+      outlook: isOutlookConfigured() && connections.some(c => c.provider === "outlook" && c.syncStatus === "connected") ? "connected" as const : "not_configured" as const,
       smtp: smtpConfigured ? "connected" as const : "not_configured" as const,
       fcm: fcmConfigured ? "connected" as const : "not_configured" as const,
       webPush: webPushConfigured && pushConfigured ? "connected" as const : "not_configured" as const,

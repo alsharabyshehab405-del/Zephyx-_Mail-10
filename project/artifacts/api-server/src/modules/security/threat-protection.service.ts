@@ -1,3 +1,4 @@
+import { isOutlookConfigured } from "../outlook/outlook.oauth.js";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { threatAnalysisProviderStatus } from "./threat-analysis-provider.js";
@@ -351,7 +352,7 @@ export function securityProviderStatus() {
     aiProvider: process.env.GEMINI_API_KEY ? "configured" : "NOT_CONFIGURED",
     aiPhishing: threatAnalysisProviderStatus().state,
     gmailOAuth: process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET ? "configured" : "NOT_CONFIGURED",
-    outlookGraph: "NOT_CONFIGURED",
+    outlookGraph: isOutlookConfigured() ? "configured" : "NOT_CONFIGURED",
     smtp: smtpConfigured ? "configured" : "NOT_CONFIGURED",
     fcm: isFcmConfigured() ? "configured" : "NOT_CONFIGURED",
     // No Web Push sender exists in this codebase (see WEB_PUSH_SENDER_IMPLEMENTED), so it is never "configured".

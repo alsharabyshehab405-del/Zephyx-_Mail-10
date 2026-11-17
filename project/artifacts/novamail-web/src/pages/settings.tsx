@@ -1,3 +1,4 @@
+import { OutlookSettings } from "@/components/outlook-settings";
 import { useEffect, useMemo } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@/lib/zod-resolver";
@@ -597,6 +598,8 @@ export default function Settings() {
             </div>
           </CardContent>
         </Card>
+
+        <OutlookSettings />
 
         <Card className="novamail-settings-card">
           <CardHeader>
