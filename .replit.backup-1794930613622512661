@@ -1,0 +1,11 @@
+modules = ["nodejs-22"]
+[nix]
+channel = "stable-25_05"
+packages = ["unzip"]
+
+[[ports]]
+localPort = 3000
+
+[[ports]]
+localPort = 5173
+externalPort = 80
