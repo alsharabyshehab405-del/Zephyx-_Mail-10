@@ -48,7 +48,10 @@ export async function microsoftOAuthCallback(req: Request, res: Response) {
       throw new Error("Microsoft authorization denied");
     await completeOutlookConnection(state.userId, req.query.code, state.verifier);
     destination.searchParams.set("outlook", "connected");
-  } catch {
+  } catch (error) {
+    const known = ["Missing OAuth state", "Invalid or expired Microsoft connection data", "Invalid or expired Microsoft connection request", "Microsoft authorization denied", "Reconnect Microsoft account", "Microsoft authorization failed", "Microsoft returned invalid tokens", "Microsoft mailbox request failed", "Microsoft did not return a mailbox and offline access", "This Microsoft mailbox is linked to another user"];
+    const message = error instanceof Error ? error.message : "";
+    console.warn("OUTLOOK_LINK:", known.includes(message) ? message : "Unexpected server error");
     destination.searchParams.set("outlook", "error");
   }
   res.redirect(303, destination.href);
