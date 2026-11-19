@@ -1,0 +1,666 @@
+import { useMailboxSelection } from "@/hooks/use-mailbox-selection";
+import { useEffect, useMemo, useRef, useState } from "react";
+import React from "react";
+import { useLocation, useParams } from "wouter";
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
+import { Menu, Plus, UserRound } from "lucide-react";
+import { Sidebar } from "@/components/sidebar";
+import { EmailList } from "@/components/email-list";
+import { EmailDetail } from "@/components/email-detail";
+import { ComposeModal, type ComposeAttachment } from "@/components/compose-modal";
+import {
+  useListEmails,
+  getEmail,
+  getGetEmailQueryKey,
+  useMoveEmail,
+  type Email,
+} from "@workspace/api-client-react";
+import type { EmailCategory, FocusMode } from "@/lib/feature-api";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { isRtlLocale } from "@/lib/i18n-config";
+import { useAuth } from "@/hooks/use-auth";
+import { useI18n } from "@/hooks/use-i18n";
+import { getGmailStatus, syncGmail } from "../lib/gmail-api";
+import { getGetInboxStatsQueryKey, getListEmailsQueryKey } from "@workspace/api-client-react";
+
+import { EmailVerificationBanner } from "@/components/email-verification-banner";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { TwoFactorBanner } from "@/components/two-factor-banner";
+import { ProductivityContextControls } from "@/components/productivity-context-controls";
+
+type ComposeDefaults = {
+  draftId?: string;
+  to?: string;
+  cc?: string;
+  bcc?: string;
+  subject?: string;
+  body?: string;
+  replyToId?: string;
+  inReplyTo?: string;
+  references?: string[];
+  attachments?: ComposeAttachment[];
+};
+
+function addSubjectPrefix(subject: string, prefix: "Re:" | "Fwd:"): string {
+  const cleanSubject = subject.trim() || "(No subject)";
+
+  return cleanSubject.toLowerCase().startsWith(prefix.toLowerCase())
+    ? cleanSubject
+    : `${prefix} ${cleanSubject}`;
+}
+
+function formatAddress(address: { email: string; name?: string | null }): string {
+  return address.name ? `${address.name} <${address.email}>` : address.email;
+}
+
+const QUOTED_MESSAGE_MARKER =
+  /(?:^\s*-{5,}\s*(?:Original message|Forwarded message)\s*-{5,}\s*$|^\s*On .+\bwrote:\s*$|^\s*في .+(?:كتب|كتبت).*:\s*$|^\s*>)/im;
+
+function removeQuotedHistory(bodyText: string): string {
+  const markerMatch = QUOTED_MESSAGE_MARKER.exec(bodyText);
+
+  if (!markerMatch || markerMatch.index === undefined) {
+    return bodyText.trim();
+  }
+
+  return bodyText.slice(0, markerMatch.index).trim();
+}
+
+function createQuotedMessage(email: Email, heading: string): string {
+  const recipients = email.to.map(formatAddress).join(", ");
+
+  const messageDate = new Date(email.sentAt || email.createdAt).toLocaleString();
+
+  const latestMessageText = removeQuotedHistory(email.bodyText || "");
+
+  return [
+    `---------- ${heading} ----------`,
+    `From: ${formatAddress(email.from)}`,
+    `Date: ${messageDate}`,
+    `Subject: ${email.subject || "(No subject)"}`,
+    `To: ${recipients}`,
+    "",
+    latestMessageText,
+  ].join("\n");
+}
+
+function getComposeAttachments(email: Email): ComposeAttachment[] {
+  return (email.attachments || []).map((attachment) => ({
+    filename: attachment.filename,
+    url: attachment.url,
+    size: attachment.size,
+    mimeType: attachment.mimeType,
+  }));
+}
+
+function removeDuplicateRecipients(
+  addresses: Array<{
+    email: string;
+    name?: string | null;
+  }>,
+  currentUserEmail?: string,
+): string[] {
+  const uniqueEmails = new Map<string, string>();
+
+  const normalizedCurrentEmail = currentUserEmail?.trim().toLowerCase();
+
+  for (const address of addresses) {
+    const email = address.email?.trim();
+
+    if (!email) {
+      continue;
+    }
+
+    const normalizedEmail = email.toLowerCase();
+
+    if (normalizedCurrentEmail && normalizedEmail === normalizedCurrentEmail) {
+      continue;
+    }
+
+    if (!uniqueEmails.has(normalizedEmail)) {
+      uniqueEmails.set(normalizedEmail, email);
+    }
+  }
+
+  return Array.from(uniqueEmails.values());
+}
+
+/** Translate a system folder slug to a user-facing label. */
+function useFolderLabel(folder: string) {
+  const { t } = useI18n();
+  const key = `folder.${folder}`;
+  const translated = t(key);
+  // Fall back to capitalised slug for custom folders
+  return translated !== key ? translated : folder.charAt(0).toUpperCase() + folder.slice(1);
+}
+
+// Also cover phones that request a wider desktop viewport in portrait.
+const mailboxMedia = "(max-width: 1023px), (max-width: 1280px) and (orientation: portrait) and (pointer: coarse)";
+function subscribeToLayout(listener: () => void) {
+  const media = window.matchMedia(mailboxMedia);
+  media.addEventListener("change", listener);
+  return () => media.removeEventListener("change", listener);
+}
+const isCompactMailbox = () => window.matchMedia(mailboxMedia).matches;
+
+export default function Inbox() {
+  const compact = React.useSyncExternalStore(subscribeToLayout, isCompactMailbox, () => false);
+  const params = useParams();
+  const [, setLocation] = useLocation();
+  const folder = params.folder || "inbox";
+  const { user } = useAuth();
+  const { t, locale } = useI18n();
+  const queryClient = useQueryClient();
+  const moveEmailMutation = useMoveEmail();
+  const folderLabel = useFolderLabel(folder);
+
+  const [selectedEmailId, setSelectedEmailId] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    return new URLSearchParams(window.location.search).get("email");
+  });
+
+  const [accountId, setAccountId] = useMailboxSelection();
+  const listPane = useRef<HTMLElement>(null);
+  const returnPosition = useRef<{ folder: string; account: string; top: number; row: HTMLElement | null } | null>(null);
+  React.useLayoutEffect(() => {
+    const saved = returnPosition.current;
+    if (selectedEmailId || !saved) return;
+    returnPosition.current = null;
+    if (saved.folder !== folder || saved.account !== accountId) return;
+    const viewport = listPane.current?.querySelector("[data-radix-scroll-area-viewport]");
+    if (viewport) {
+      saved.row?.focus({ preventScroll: true });
+      viewport.scrollTop = saved.top;
+    }
+  }, [selectedEmailId, folder, accountId]);
+
+  const openSelectedEmail = (id: string) => {
+    if (compact && !selectedEmailId) {
+      const viewport = listPane.current?.querySelector("[data-radix-scroll-area-viewport]");
+      if (viewport) returnPosition.current = {
+        folder, account: accountId, top: viewport.scrollTop,
+        row: viewport.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`),
+      };
+    }
+    if (!selectedEmailId) {
+      const url = new URL(window.location.href);
+      url.searchParams.set("email", id);
+
+      window.history.pushState(
+        {
+          ...window.history.state,
+          __zephyxEmailDetail: true,
+          __zephyxEmailId: id,
+        },
+        "",
+        url.toString(),
+      );
+    } else {
+      const url = new URL(window.location.href);
+      url.searchParams.set("email", id);
+
+      window.history.replaceState(
+        {
+          ...window.history.state,
+          __zephyxEmailDetail: window.history.state?.__zephyxEmailDetail,
+          __zephyxEmailId: id,
+        },
+        "",
+        url.toString(),
+      );
+    }
+
+    setSelectedEmailId(id);
+  };
+
+  const closeSelectedEmail = () => {
+    if (window.history.state?.__zephyxEmailDetail) {
+      window.history.back();
+      return;
+    }
+
+    const url = new URL(window.location.href);
+    url.searchParams.delete("email");
+
+    window.history.replaceState(
+      {
+        ...window.history.state,
+        __zephyxEmailDetail: false,
+        __zephyxEmailId: undefined,
+      },
+      "",
+      url.toString(),
+    );
+
+    setSelectedEmailId(null);
+  };
+
+  useEffect(() => {
+    const handleBrowserBack = () => {
+      const emailId = new URLSearchParams(window.location.search).get("email");
+      setSelectedEmailId(emailId);
+    };
+
+    window.addEventListener("popstate", handleBrowserBack);
+
+    return () => {
+      window.removeEventListener("popstate", handleBrowserBack);
+    };
+  }, []);
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [hasAttachments, setHasAttachments] = useState<boolean | undefined>(undefined);
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const [sizeMin, setSizeMin] = useState("");
+  const [sizeMax, setSizeMax] = useState("");
+  const [labelFilter, setLabelFilter] = useState("");
+  const [category, setCategory] = useState<EmailCategory | undefined>(undefined);
+
+  const [isComposeOpen, setIsComposeOpen] = useState(false);
+
+  const [composeDefaults, setComposeDefaults] = useState<ComposeDefaults>({});
+
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+
+  const [focusMode, setFocusMode] = useState<FocusMode>("focus");
+
+  const standardFolders = [
+    "inbox",
+    "sent",
+    "drafts",
+    "starred",
+    "archive",
+    "trash",
+    "spam",
+    "snoozed",
+  ];
+
+  const isCustomFolder = !standardFolders.includes(folder);
+
+  const queryParams = {
+    folder: isCustomFolder ? undefined : (folder as any),
+
+    folderId: isCustomFolder ? folder : undefined,
+
+    search: searchQuery || undefined,
+    dateFrom: dateFrom ? new Date(`${dateFrom}T00:00:00`).toISOString() : undefined,
+    dateTo: dateTo ? new Date(`${dateTo}T23:59:59.999`).toISOString() : undefined,
+    hasAttachments,
+    unreadOnly: unreadOnly || undefined,
+    sizeMin: sizeMin ? Number(sizeMin) : undefined,
+    sizeMax: sizeMax ? Number(sizeMax) : undefined,
+    label: labelFilter || undefined,
+    category,
+    accountId: accountId === "all" ? undefined : accountId,
+  } as Parameters<typeof useListEmails>[0] & { accountId?: string };
+
+  const { data: emailsData, isLoading: emailsLoading } = useListEmails(queryParams as Parameters<typeof useListEmails>[0]);
+
+  const previousAccountId = useRef(accountId);
+  useEffect(() => {
+    if (previousAccountId.current === accountId) return;
+    previousAccountId.current = accountId;
+    setSelectedEmailId(null);
+  }, [accountId]);
+
+  const { data: selectedEmailData } = useQuery({
+    queryKey: selectedEmailId ? getGetEmailQueryKey(selectedEmailId) : ["email", "not-selected"],
+
+    queryFn: () => getEmail(selectedEmailId!),
+
+    enabled: Boolean(selectedEmailId),
+  });
+
+  // NOVAMAIL_GMAIL_AUTO_SYNC_START
+  useEffect(() => {
+    let cancelled = false;
+    let syncRunning = false;
+
+    const runAutomaticGmailSync = async () => {
+      if (cancelled || syncRunning || document.visibilityState !== "visible") {
+        return;
+      }
+
+      syncRunning = true;
+
+      try {
+        const status = await getGmailStatus();
+
+        const gmailReady = status.configured && status.connected && !status.migrationRequired;
+
+        if (!gmailReady || cancelled) {
+          return;
+        }
+
+        const result = await syncGmail();
+
+        if (cancelled) {
+          return;
+        }
+
+        // A sync can update existing Gmail messages without importing a new one.
+        // Refresh the UI after every successful sync so label/read/star/folder
+        // changes become visible immediately.
+        await Promise.all([
+          queryClient.invalidateQueries({
+            queryKey: getListEmailsQueryKey(),
+          }),
+          queryClient.invalidateQueries({
+            queryKey: getGetInboxStatsQueryKey(),
+          }),
+        ]);
+
+        window.dispatchEvent(new Event("novamail:thread-updated"));
+      } catch {
+        // Background Gmail sync failure is intentionally not exposed in the browser console.
+      } finally {
+        syncRunning = false;
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        void runAutomaticGmailSync();
+      }
+    };
+
+    void runAutomaticGmailSync();
+
+    const intervalId = window.setInterval(() => {
+      void runAutomaticGmailSync();
+    }, 60_000);
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [queryClient]);
+  // NOVAMAIL_GMAIL_AUTO_SYNC_END
+
+  const handleCompose = () => {
+    setComposeDefaults({});
+    setIsComposeOpen(true);
+  };
+
+  const handleReply = (email: Email) => {
+    setComposeDefaults({
+      to: email.from.email,
+      cc: "",
+      bcc: "",
+
+      subject: addSubjectPrefix(email.subject, "Re:"),
+
+      body: createQuotedMessage(email, "Original message"),
+
+      replyToId: email.id,
+      inReplyTo: email.messageId || undefined,
+      references: [...(email.references || []), ...(email.messageId ? [email.messageId] : [])],
+    });
+
+    setIsComposeOpen(true);
+  };
+
+  const handleReplyAll = (email: Email) => {
+    const primaryRecipients = removeDuplicateRecipients(
+      [email.from, ...(email.to || [])],
+      user?.email,
+    );
+    const primarySet = new Set(primaryRecipients.map((recipient) => recipient.toLowerCase()));
+    const ccRecipients = removeDuplicateRecipients(email.cc || [], user?.email).filter(
+      (recipient) => !primarySet.has(recipient.toLowerCase()),
+    );
+
+    setComposeDefaults({
+      to: primaryRecipients.join(", "),
+      cc: ccRecipients.join(", "),
+      bcc: "",
+
+      subject: addSubjectPrefix(email.subject, "Re:"),
+
+      body: createQuotedMessage(email, "Original message"),
+
+      replyToId: email.id,
+      inReplyTo: email.messageId || undefined,
+      references: [...(email.references || []), ...(email.messageId ? [email.messageId] : [])],
+    });
+
+    setIsComposeOpen(true);
+  };
+
+  const handleForward = (email: Email) => {
+    setComposeDefaults({
+      to: "",
+      cc: "",
+      bcc: "",
+
+      subject: addSubjectPrefix(email.subject, "Fwd:"),
+
+      body: createQuotedMessage(email, "Forwarded message"),
+      attachments: getComposeAttachments(email),
+      replyToId: undefined,
+      inReplyTo: undefined,
+      references: email.references || [],
+    });
+
+    setIsComposeOpen(true);
+  };
+
+  const emails = emailsData?.emails || [];
+
+  const handleEmailSelect = (id: string) => {
+    if (folder === "drafts") {
+      const draft = emails.find((email) => email.id === id);
+
+      if (!draft) {
+        return;
+      }
+
+      closeSelectedEmail();
+
+      setComposeDefaults({
+        draftId: draft.id,
+        to: (draft.to || [])
+          .map((recipient) => recipient.email)
+          .filter(Boolean)
+          .join(", "),
+        cc: (draft.cc || [])
+          .map((recipient) => recipient.email)
+          .filter(Boolean)
+          .join(", "),
+        bcc: (draft.bcc || [])
+          .map((recipient) => recipient.email)
+          .filter(Boolean)
+          .join(", "),
+        subject: draft.subject || "",
+        body: draft.bodyText || "",
+        replyToId: draft.replyToId || undefined,
+        inReplyTo: draft.inReplyTo || undefined,
+        references: draft.references || [],
+        attachments: getComposeAttachments(draft),
+      });
+
+      setIsComposeOpen(true);
+      return;
+    }
+
+    openSelectedEmail(id);
+  };
+
+  React.useEffect(() => {
+    const handleShortcut = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const isTyping = Boolean(
+        target &&
+        (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)),
+      );
+      if (isTyping || event.ctrlKey || event.metaKey || event.altKey) return;
+
+      const key = event.key.toLowerCase();
+      if (key === "c") {
+        event.preventDefault();
+        handleCompose();
+        return;
+      }
+      if (key === "r" && selectedEmailData && !isComposeOpen) {
+        event.preventDefault();
+        handleReply(selectedEmailData);
+        return;
+      }
+      if (key === "e" && selectedEmailId) {
+        event.preventDefault();
+        void moveEmailMutation
+          .mutateAsync({ id: selectedEmailId, data: { folder: "archive", customFolderId: null } })
+          .then(async () => {
+            await queryClient.invalidateQueries({ queryKey: getListEmailsQueryKey() });
+            closeSelectedEmail();
+          })
+          .catch(() => undefined);
+        return;
+      }
+      if ((key === "j" || key === "k") && emails.length > 0) {
+        event.preventDefault();
+        const currentIndex = selectedEmailId
+          ? emails.findIndex((email) => email.id === selectedEmailId)
+          : -1;
+        const nextIndex =
+          key === "j"
+            ? Math.min(emails.length - 1, currentIndex < 0 ? 0 : currentIndex + 1)
+            : Math.max(0, currentIndex < 0 ? emails.length - 1 : currentIndex - 1);
+        const nextEmail = emails[nextIndex];
+        if (nextEmail) handleEmailSelect(nextEmail.id);
+      }
+    };
+
+    window.addEventListener("keydown", handleShortcut);
+    return () => window.removeEventListener("keydown", handleShortcut);
+  }, [emails, selectedEmailData, selectedEmailId, isComposeOpen, moveEmailMutation, queryClient]);
+
+  const contextControls = (
+    <ProductivityContextControls accountId={accountId} focusMode={focusMode} onAccountChange={setAccountId} onFocusModeChange={setFocusMode} />
+  );
+  const messageList = (
+    <EmailList
+      compact={compact}
+              emails={emails}
+              selectedEmailId={selectedEmailId}
+              onSelectEmail={handleEmailSelect}
+              searchQuery={searchQuery}
+              setSearchQuery={setSearchQuery}
+              dateFrom={dateFrom}
+              setDateFrom={setDateFrom}
+              dateTo={dateTo}
+              setDateTo={setDateTo}
+              hasAttachments={hasAttachments}
+              setHasAttachments={setHasAttachments}
+              unreadOnly={unreadOnly}
+              setUnreadOnly={setUnreadOnly}
+              sizeMin={sizeMin}
+              setSizeMin={setSizeMin}
+              sizeMax={sizeMax}
+              setSizeMax={setSizeMax}
+              labelFilter={labelFilter}
+              setLabelFilter={setLabelFilter}
+              category={category}
+              setCategory={setCategory}
+              categoryCounts={emailsData?.categoryCounts}
+              isLoading={emailsLoading}
+              currentFolder={folder}
+            />
+  );
+  const reader = (
+    <EmailDetail
+              email={selectedEmailData || null}
+              onReply={handleReply}
+              onReplyAll={handleReplyAll}
+              onForward={handleForward}
+              onClose={closeSelectedEmail}
+              currentFolder={folder}
+            />
+  );
+
+  return (
+    <div className="novamail-global-shell h-screen w-full flex flex-col overflow-hidden bg-background" data-compact-mailbox={compact || undefined}>
+      <EmailVerificationBanner collapsible />
+      <TwoFactorBanner email={user?.email} onEnable={() => setLocation("/settings")} collapsible />
+      {compact ? (
+        <main className="relative flex-1 min-h-0 min-w-0">
+          {/* Keep the same scroll viewport and filters mounted behind the reader. */}
+          <section ref={listPane} className={cn("absolute inset-0 flex flex-col", selectedEmailId && "invisible")} inert={Boolean(selectedEmailId)}>
+            <header className="mailbox-phone-header">
+              <Sheet open={mobileSidebarOpen} onOpenChange={setMobileSidebarOpen}>
+                <SheetTrigger asChild>
+                  <Button variant="ghost" size="icon" aria-label={t("inbox.mobileNavigation")}><Menu /></Button>
+                </SheetTrigger>
+                <SheetContent side="left" className="max-w-sm p-0" aria-describedby={undefined}>
+                  <SheetTitle className="sr-only">{t("inbox.mobileNavigation")}</SheetTitle>
+                  <Sidebar currentFolder={folder} className="w-full min-h-0"
+                    onSelectFolder={() => setMobileSidebarOpen(false)}
+                    onCompose={() => { setMobileSidebarOpen(false); handleCompose(); }} />
+                </SheetContent>
+              </Sheet>
+              <strong dir="auto" className="truncate">{folderLabel}</strong>
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button variant="ghost" size="icon" aria-label={t("workspace.accountSwitcher")}><UserRound /></Button>
+                </PopoverTrigger>
+                <PopoverContent className="mailbox-popover" collisionPadding={8} aria-label={t("workspace.accountSwitcher")}>{contextControls}</PopoverContent>
+              </Popover>
+            </header>
+            {messageList}
+          </section>
+          {selectedEmailId && (
+            <section className="absolute inset-0 flex min-w-0 flex-col bg-background">
+              <header className="shrink-0 border-b p-1">
+                <Button variant="ghost" onClick={closeSelectedEmail}>
+                  {isRtlLocale(locale) ? "→" : "←"} {t("inbox.backToList")}
+                </Button>
+              </header>
+              <div className="min-h-0 flex-1">{reader}</div>
+            </section>
+          )}
+          {!mobileSidebarOpen && !isComposeOpen && (
+            <Button onClick={handleCompose} aria-label={t("inbox.compose")} className="mailbox-compose-fab"><Plus /></Button>
+          )}
+        </main>
+      ) : (
+        <div className="min-h-0 flex-1 flex overflow-hidden">
+          <ResizablePanelGroup direction="horizontal" className="h-full items-stretch">
+            <ResizablePanel defaultSize={20} minSize={15} maxSize={20}>
+              <Sidebar currentFolder={folder} onCompose={handleCompose} />
+            </ResizablePanel>
+            <ResizableHandle />
+            <ResizablePanel defaultSize={35} minSize={30} maxSize={45} className="flex min-h-0 flex-col">
+              <div className="border-b border-border/60 p-3">{contextControls}</div>
+              {messageList}
+            </ResizablePanel>
+            <ResizableHandle />
+            <ResizablePanel defaultSize={45}>{reader}</ResizablePanel>
+          </ResizablePanelGroup>
+        </div>
+      )}
+      <ComposeModal
+        open={isComposeOpen}
+        onOpenChange={setIsComposeOpen}
+        draftId={composeDefaults.draftId}
+        defaultTo={composeDefaults.to}
+        defaultCc={composeDefaults.cc}
+        defaultBcc={composeDefaults.bcc}
+        defaultSubject={composeDefaults.subject}
+        defaultBody={composeDefaults.body}
+        defaultAttachments={composeDefaults.attachments}
+        replyToId={composeDefaults.replyToId}
+        inReplyTo={composeDefaults.inReplyTo}
+        references={composeDefaults.references}
+      />
+    </div>
+  );
+}

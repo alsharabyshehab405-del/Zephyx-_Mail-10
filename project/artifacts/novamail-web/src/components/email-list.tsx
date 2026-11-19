@@ -1,6 +1,6 @@
 import React from "react";
 import { isToday, isYesterday } from "date-fns";
-import { Archive, Check, ListTodo, Star, Paperclip, Search, SlidersHorizontal, MoreHorizontal } from "lucide-react";
+import { Archive, Check, ListTodo, Star, Paperclip, Search, SlidersHorizontal, MoreHorizontal, Mail, MailOpen, Flag, Briefcase, CalendarDays, Clock, UserRound, Tag, Tags, ChevronDown } from "lucide-react";
 import type { Email } from "@workspace/api-client-react";
 import { getListEmailsQueryKey, useMarkEmailRead, useMoveEmail, useToggleEmailStar } from "@workspace/api-client-react";
 import { updateEmailCategory, type EmailCategory } from "@/lib/feature-api";
@@ -329,9 +329,11 @@ export function EmailList({
     }
   };
 
+  const sectionIcons = { all: Mail, unread: MailOpen, important: Star, followUp: Flag, work: Briefcase, meetings: CalendarDays, deadlines: Clock, personal: UserRound };
+  const [filterMenuOpen, setFilterMenuOpen] = React.useState(false);
+  const menuRow = "flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-md px-2 text-start text-sm hover:bg-muted focus-within:ring-2 focus-within:ring-primary";
   const filtersActive = Boolean(category || smartSection !== "all" || dateFrom || dateTo || labelFilter || sizeMin || sizeMax || unreadOnly || hasAttachments);
-  const filters = (
-    <>
+  const advancedFields = (
             <details className="mt-2 rounded-xl border border-border/60 bg-background">
               <summary className="cursor-pointer list-none px-3 py-2 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">{t("inbox.advancedFilters")}</summary>
               <div className="grid grid-cols-2 gap-2 border-t border-border/60 p-3">
@@ -344,6 +346,10 @@ export function EmailList({
                 <label className="flex h-8 items-center gap-2 rounded-md border px-2 text-xs text-muted-foreground"><input type="checkbox" aria-label={t("filters.attachments")} checked={hasAttachments === true} onChange={(event) => setHasAttachments(event.target.checked ? true : undefined)} />{t("filters.attachments")}</label>
               </div>
             </details>
+  );
+  const filters = (
+    <>
+      {advancedFields}
         <div className="mt-3 space-y-2">
           <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">{t("inbox.smartSections")}</p>
           <div className="novamail-filter-scroller max-w-full min-w-0 overflow-x-auto overscroll-x-contain pb-1" role="presentation">
@@ -399,14 +405,52 @@ export function EmailList({
           />
         </div>
           {compact && (
-            <Popover>
+            <Popover open={filterMenuOpen} onOpenChange={setFilterMenuOpen}>
               <PopoverTrigger asChild>
                 <Button variant="outline" size="icon" aria-label={t("inbox.advancedFilters")}
                   className={cn("shrink-0", filtersActive && "border-primary text-primary")}>
                   <SlidersHorizontal />
                 </Button>
               </PopoverTrigger>
-              <PopoverContent collisionPadding={8} className="mailbox-popover" aria-label={t("inbox.advancedFilters")}>{filters}</PopoverContent>
+              <PopoverContent align="end" collisionPadding={8} className="w-[min(18rem,calc(100vw-1rem))] max-h-[min(75dvh,var(--radix-popover-content-available-height))] overflow-y-auto overscroll-contain p-2" aria-label={t("inbox.advancedFilters")}>
+                <fieldset>
+                  <legend className="sr-only">{t("inbox.smartSections")}</legend>
+                  {sectionOptions.map(({ id, labelKey }) => {
+                    const Icon = sectionIcons[id];
+                    const count = id === "all" ? emails.length : emails.filter(email => matchesSmartSection(email, id)).length;
+                    return (
+                      <label key={id} className={cn(menuRow, smartSection === id && "text-primary")}>
+                        <Icon size={18} aria-hidden="true" />
+                        <span className="flex-1">{t(`inbox.${labelKey}`)}</span><small className="text-muted-foreground">{count}</small>
+                        <input type="radio" name="mail-smart-section" className="size-4 accent-primary" checked={smartSection === id}
+                          onChange={() => { setSmartSection(id); setFilterMenuOpen(false); }} />
+                      </label>
+                    );
+                  })}
+                </fieldset>
+                <label className={menuRow}>
+                  <Paperclip size={18} aria-hidden="true" /><span className="flex-1">{t("filters.attachments")}</span>
+                  <input type="checkbox" className="size-4 accent-primary" checked={hasAttachments === true}
+                    onChange={event => { setHasAttachments(event.target.checked || undefined); setFilterMenuOpen(false); }} />
+                </label>
+                <details className="border-t">
+                  <summary className={cn(menuRow, "list-none")}>
+                    <Tags size={18} /><span className="flex-1">{t("inbox.categoryFilters")}</span><ChevronDown size={16} />
+                  </summary>
+                  <fieldset className="ps-3">
+                    <legend className="sr-only">{t("inbox.categoryFilters")}</legend>
+                    {[{ id: undefined, labelKey: "categoryAll" }, ...categoryOptions].map(option => (
+                      <label key={option.labelKey} className={cn(menuRow, category === option.id && "text-primary")}>
+                        <Tag size={16} /><span className="flex-1">{t(`inbox.${option.labelKey}`)}</span>
+                        <small className="text-muted-foreground">{option.id ? categoryCounts?.[option.id] ?? emails.filter(email => email.category === option.id).length : emails.length}</small>
+                        <input type="radio" name="mail-category" className="size-4 accent-primary" checked={category === option.id}
+                          onChange={() => { setCategory(option.id); setFilterMenuOpen(false); }} />
+                      </label>
+                    ))}
+                  </fieldset>
+                </details>
+                {advancedFields}
+              </PopoverContent>
             </Popover>
           )}
         </div>

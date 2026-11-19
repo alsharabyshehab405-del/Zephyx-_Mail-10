@@ -137,8 +137,8 @@ function useFolderLabel(folder: string) {
   return translated !== key ? translated : folder.charAt(0).toUpperCase() + folder.slice(1);
 }
 
-// Also cover phones that request a wider desktop viewport in portrait.
-const mailboxMedia = "(max-width: 1023px), (max-width: 1280px) and (orientation: portrait) and (pointer: coarse)";
+// Match the original desktop sidebar breakpoint, including desktop-mode browsers.
+const mailboxMedia = "(max-width: 767px)";
 function subscribeToLayout(listener: () => void) {
   const media = window.matchMedia(mailboxMedia);
   media.addEventListener("change", listener);
