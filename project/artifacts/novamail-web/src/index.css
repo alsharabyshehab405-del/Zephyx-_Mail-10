@@ -6798,3 +6798,56 @@ body,
     padding-bottom: calc(9rem + env(safe-area-inset-bottom));
   }
 }
+
+/* Single-screen mailbox. The component selects this layout for compact viewports. */
+[data-compact-mailbox] { height: 100dvh !important; }
+.mailbox-phone-header {
+  display: grid;
+  grid-template-columns: 44px minmax(0,1fr) 44px;
+  align-items: center;
+  padding: 2px 8px;
+  direction: ltr;
+  text-align: center;
+  border-bottom: 1px solid hsl(var(--border));
+}
+.mailbox-phone-header button { width: 44px; height: 44px; }
+.mailbox-popover {
+  width: min(24rem, calc(100vw - 1rem));
+  max-height: min(75dvh, var(--radix-popover-content-available-height));
+  overflow: auto;
+}
+[data-compact-mailbox] .novamail-global-list { padding: 0 !important; border-inline: 0; }
+[data-compact-mailbox] .novamail-global-list > div:first-child { padding: 6px 12px !important; }
+[data-compact-mailbox] .novamail-global-list .novamail-email-row {
+  min-height: 0 !important;
+  padding: 8px 12px !important;
+  gap: 0 !important;
+}
+[data-compact-mailbox] .novamail-email-row .novamail-email-labels { display: none; }
+[data-compact-mailbox] .novamail-email-preview {
+  display: block !important;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding-inline-end: 42px;
+}
+.mailbox-row-more { position: absolute; inset-inline-end: 8px; bottom: 1px; padding: 6px 10px; }
+[data-compact-mailbox] .novamail-reader-meta { flex-direction: column !important; align-items: stretch !important; }
+[data-compact-mailbox] .novamail-reader-content { padding: 1rem 1rem 5rem !important; }
+.mailbox-compose-fab {
+  position: absolute;
+  z-index: 20;
+  inset-inline-end: max(1rem, env(safe-area-inset-right));
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  width: 52px;
+  height: 52px;
+  border-radius: 1rem;
+  box-shadow: 0 4px 16px rgb(0 0 0 / .22);
+}
+[data-compact-mailbox] .novamail-email-row > .mailbox-row-more {
+  position: absolute !important;
+  inset-block: auto 2px;
+  inset-inline: auto 8px;
+  min-height: 32px;
+  margin: 0;
+}

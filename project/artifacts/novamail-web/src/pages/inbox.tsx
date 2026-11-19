@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import React from "react";
 import { useLocation, useParams } from "wouter";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
-import { Inbox as InboxIcon, Menu, MoreHorizontal, Send, Star } from "lucide-react";
+import { Menu, Plus, UserRound } from "lucide-react";
 import { Sidebar } from "@/components/sidebar";
 import { EmailList } from "@/components/email-list";
 import { EmailDetail } from "@/components/email-detail";
@@ -26,7 +26,8 @@ import { getGmailStatus, syncGmail } from "../lib/gmail-api";
 import { getGetInboxStatsQueryKey, getListEmailsQueryKey } from "@workspace/api-client-react";
 
 import { EmailVerificationBanner } from "@/components/email-verification-banner";
-import { BrandMark } from "@/components/brand-mark";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { TwoFactorBanner } from "@/components/two-factor-banner";
 import { ProductivityContextControls } from "@/components/productivity-context-controls";
 
@@ -136,7 +137,17 @@ function useFolderLabel(folder: string) {
   return translated !== key ? translated : folder.charAt(0).toUpperCase() + folder.slice(1);
 }
 
+// Also cover phones that request a wider desktop viewport in portrait.
+const mailboxMedia = "(max-width: 1023px), (max-width: 1280px) and (orientation: portrait) and (pointer: coarse)";
+function subscribeToLayout(listener: () => void) {
+  const media = window.matchMedia(mailboxMedia);
+  media.addEventListener("change", listener);
+  return () => media.removeEventListener("change", listener);
+}
+const isCompactMailbox = () => window.matchMedia(mailboxMedia).matches;
+
 export default function Inbox() {
+  const compact = React.useSyncExternalStore(subscribeToLayout, isCompactMailbox, () => false);
   const params = useParams();
   const [, setLocation] = useLocation();
   const folder = params.folder || "inbox";
@@ -151,7 +162,29 @@ export default function Inbox() {
     return new URLSearchParams(window.location.search).get("email");
   });
 
+  const [accountId, setAccountId] = useMailboxSelection();
+  const listPane = useRef<HTMLElement>(null);
+  const returnPosition = useRef<{ folder: string; account: string; top: number; row: HTMLElement | null } | null>(null);
+  React.useLayoutEffect(() => {
+    const saved = returnPosition.current;
+    if (selectedEmailId || !saved) return;
+    returnPosition.current = null;
+    if (saved.folder !== folder || saved.account !== accountId) return;
+    const viewport = listPane.current?.querySelector("[data-radix-scroll-area-viewport]");
+    if (viewport) {
+      saved.row?.focus({ preventScroll: true });
+      viewport.scrollTop = saved.top;
+    }
+  }, [selectedEmailId, folder, accountId]);
+
   const openSelectedEmail = (id: string) => {
+    if (compact && !selectedEmailId) {
+      const viewport = listPane.current?.querySelector("[data-radix-scroll-area-viewport]");
+      if (viewport) returnPosition.current = {
+        folder, account: accountId, top: viewport.scrollTop,
+        row: viewport.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`),
+      };
+    }
     if (!selectedEmailId) {
       const url = new URL(window.location.href);
       url.searchParams.set("email", id);
@@ -172,7 +205,7 @@ export default function Inbox() {
       window.history.replaceState(
         {
           ...window.history.state,
-          __zephyxEmailDetail: true,
+          __zephyxEmailDetail: window.history.state?.__zephyxEmailDetail,
           __zephyxEmailId: id,
         },
         "",
@@ -233,7 +266,7 @@ export default function Inbox() {
   const [composeDefaults, setComposeDefaults] = useState<ComposeDefaults>({});
 
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const [accountId, setAccountId] = useMailboxSelection();
+
   const [focusMode, setFocusMode] = useState<FocusMode>("focus");
 
   const standardFolders = [
@@ -511,70 +544,12 @@ export default function Inbox() {
     return () => window.removeEventListener("keydown", handleShortcut);
   }, [emails, selectedEmailData, selectedEmailId, isComposeOpen, moveEmailMutation, queryClient]);
 
-  return (
-    <div className="novamail-global-shell h-screen w-full flex flex-col overflow-hidden bg-background">
-      <EmailVerificationBanner collapsible />
-      <TwoFactorBanner email={user?.email} onEnable={() => setLocation("/settings")} collapsible />
-      <div className="min-h-0 flex-1 flex overflow-hidden">
-        {mobileSidebarOpen && (
-          <div
-            className="novamail-mobile-overlay fixed inset-0 bg-background/80 backdrop-blur-sm z-40 md:hidden"
-            onClick={() => setMobileSidebarOpen(false)}
-          />
-        )}
-
-        <div
-          className={cn(
-            "novamail-mobile-drawer fixed inset-y-0 left-0 rtl:left-auto rtl:right-0 z-50 w-[80vw] max-w-[360px] transform transition-transform duration-300 ease-in-out md:hidden flex",
-
-            mobileSidebarOpen ? "translate-x-0" : "-translate-x-full rtl:translate-x-full",
-          )}
-        >
-          <Sidebar
-            currentFolder={folder}
-            onCompose={() => {
-              setMobileSidebarOpen(false);
-              handleCompose();
-            }}
-            className="flex min-h-0 h-full w-full flex-col overflow-hidden"
-          />
-        </div>
-
-        <ResizablePanelGroup direction="horizontal" className="h-full items-stretch">
-          <ResizablePanel defaultSize={20} minSize={15} maxSize={20} className="hidden md:flex">
-            <Sidebar currentFolder={folder} onCompose={handleCompose} />
-          </ResizablePanel>
-
-          <ResizableHandle className="hidden md:flex w-px bg-border" />
-
-          <ResizablePanel
-            defaultSize={35}
-            minSize={30}
-            maxSize={45}
-            className={cn(
-              "flex min-h-0 flex-col",
-
-              selectedEmailId && "hidden md:flex",
-            )}
-          >
-            <div className="novamail-mobile-header md:hidden flex items-center p-2 border-b">
-              <Button variant="ghost" size="icon" onClick={() => setMobileSidebarOpen(true)}>
-                <Menu className="h-5 w-5" />
-              </Button>
-
-              <div className="novamail-mobile-brand ms-2">
-                <BrandMark compact />
-                <small>{folderLabel}</small>
-              </div>
-            </div>
-
-            <div className="hidden border-b border-border/60 p-3 md:block">
-              <ProductivityContextControls accountId={accountId} focusMode={focusMode} onAccountChange={setAccountId} onFocusModeChange={setFocusMode} />
-            </div>
-            <div className="novamail-mobile-context border-b border-border/60 px-2.5 py-2 md:hidden">
-              <ProductivityContextControls accountId={accountId} focusMode={focusMode} onAccountChange={setAccountId} onFocusModeChange={setFocusMode} />
-            </div>
-            <EmailList
+  const contextControls = (
+    <ProductivityContextControls accountId={accountId} focusMode={focusMode} onAccountChange={setAccountId} onFocusModeChange={setFocusMode} />
+  );
+  const messageList = (
+    <EmailList
+      compact={compact}
               emails={emails}
               selectedEmailId={selectedEmailId}
               onSelectEmail={handleEmailSelect}
@@ -600,94 +575,78 @@ export default function Inbox() {
               isLoading={emailsLoading}
               currentFolder={folder}
             />
-          </ResizablePanel>
-
-          <ResizableHandle className="hidden md:flex w-px bg-border" />
-
-          <ResizablePanel
-            defaultSize={45}
-            className={cn(
-              "flex-col",
-
-              !selectedEmailId ? "hidden md:flex" : "flex",
-            )}
-          >
-            {selectedEmailId && (
-              <div className="novamail-mobile-backbar novamail-reader-backbar md:hidden flex items-center p-2 border-b bg-card">
-                <Button variant="ghost" size="sm" onClick={() => setSelectedEmailId(null)}>
-                  {isRtlLocale(locale) ? "→" : "←"} {t("inbox.backToList")}
-                </Button>
-              </div>
-            )}
-
-            <EmailDetail
+  );
+  const reader = (
+    <EmailDetail
               email={selectedEmailData || null}
               onReply={handleReply}
               onReplyAll={handleReplyAll}
               onForward={handleForward}
-              onClose={() => setSelectedEmailId(null)}
+              onClose={closeSelectedEmail}
               currentFolder={folder}
             />
-          </ResizablePanel>
-        </ResizablePanelGroup>
-      </div>
+  );
 
-      {/* NOVAMAIL_MOBILE_NAV_V2 */}
-      {!selectedEmailId && !mobileSidebarOpen && (
-        <>
-          <nav className="novamail-mobile-bottom-nav md:hidden" aria-label={t("inbox.mobileNavigation")}>
-            <button
-              type="button"
-              className={cn("novamail-mobile-nav-item", folder === "inbox" && "is-active")}
-              onClick={() => setLocation("/")}
-              aria-current={folder === "inbox" ? "page" : undefined}
-            >
-              <InboxIcon className="h-5 w-5" />
-              <span>{t("folder.inbox")}</span>
-            </button>
-
-            <button
-              type="button"
-              className={cn("novamail-mobile-nav-item", folder === "starred" && "is-active")}
-              onClick={() => setLocation("/folder/starred")}
-              aria-current={folder === "starred" ? "page" : undefined}
-            >
-              <Star className="h-5 w-5" />
-              <span>{t("folder.starred")}</span>
-            </button>
-
-            <button
-              type="button"
-              className={cn("novamail-mobile-nav-item", folder === "sent" && "is-active")}
-              onClick={() => setLocation("/folder/sent")}
-              aria-current={folder === "sent" ? "page" : undefined}
-            >
-              <Send className="h-5 w-5" />
-              <span>{t("folder.sent")}</span>
-            </button>
-
-            <button
-              type="button"
-              className="novamail-mobile-nav-item"
-              onClick={() => setMobileSidebarOpen(true)}
-            >
-              <MoreHorizontal className="h-5 w-5" />
-              <span>{t("inbox.more")}</span>
-            </button>
-          </nav>
-
-          <Button
-            type="button"
-            onClick={handleCompose}
-            className="novamail-mobile-compose md:hidden"
-            aria-label={t("inbox.compose")}
-          >
-            <span className="text-xl leading-none">+</span>
-            <span>{t("inbox.compose")}</span>
-          </Button>
-        </>
+  return (
+    <div className="novamail-global-shell h-screen w-full flex flex-col overflow-hidden bg-background" data-compact-mailbox={compact || undefined}>
+      <EmailVerificationBanner collapsible />
+      <TwoFactorBanner email={user?.email} onEnable={() => setLocation("/settings")} collapsible />
+      {compact ? (
+        <main className="relative flex-1 min-h-0 min-w-0">
+          {/* Keep the same scroll viewport and filters mounted behind the reader. */}
+          <section ref={listPane} className={cn("absolute inset-0 flex flex-col", selectedEmailId && "invisible")} inert={Boolean(selectedEmailId)}>
+            <header className="mailbox-phone-header">
+              <Sheet open={mobileSidebarOpen} onOpenChange={setMobileSidebarOpen}>
+                <SheetTrigger asChild>
+                  <Button variant="ghost" size="icon" aria-label={t("inbox.mobileNavigation")}><Menu /></Button>
+                </SheetTrigger>
+                <SheetContent side="left" className="max-w-sm p-0" aria-describedby={undefined}>
+                  <SheetTitle className="sr-only">{t("inbox.mobileNavigation")}</SheetTitle>
+                  <Sidebar currentFolder={folder} className="w-full min-h-0"
+                    onSelectFolder={() => setMobileSidebarOpen(false)}
+                    onCompose={() => { setMobileSidebarOpen(false); handleCompose(); }} />
+                </SheetContent>
+              </Sheet>
+              <strong dir="auto" className="truncate">{folderLabel}</strong>
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button variant="ghost" size="icon" aria-label={t("workspace.accountSwitcher")}><UserRound /></Button>
+                </PopoverTrigger>
+                <PopoverContent className="mailbox-popover" collisionPadding={8} aria-label={t("workspace.accountSwitcher")}>{contextControls}</PopoverContent>
+              </Popover>
+            </header>
+            {messageList}
+          </section>
+          {selectedEmailId && (
+            <section className="absolute inset-0 flex min-w-0 flex-col bg-background">
+              <header className="shrink-0 border-b p-1">
+                <Button variant="ghost" onClick={closeSelectedEmail}>
+                  {isRtlLocale(locale) ? "→" : "←"} {t("inbox.backToList")}
+                </Button>
+              </header>
+              <div className="min-h-0 flex-1">{reader}</div>
+            </section>
+          )}
+          {!mobileSidebarOpen && !isComposeOpen && (
+            <Button onClick={handleCompose} aria-label={t("inbox.compose")} className="mailbox-compose-fab"><Plus /></Button>
+          )}
+        </main>
+      ) : (
+        <div className="min-h-0 flex-1 flex overflow-hidden">
+          <ResizablePanelGroup direction="horizontal" className="h-full items-stretch">
+            <ResizablePanel defaultSize={20} minSize={15} maxSize={20}>
+              <Sidebar currentFolder={folder} onCompose={handleCompose} />
+            </ResizablePanel>
+            <ResizableHandle />
+            <ResizablePanel defaultSize={35} minSize={30} maxSize={45} className="flex min-h-0 flex-col">
+              <div className="border-b border-border/60 p-3">{contextControls}</div>
+              {messageList}
+            </ResizablePanel>
+            <ResizableHandle />
+            <ResizablePanel defaultSize={45}>{reader}</ResizablePanel>
+          </ResizablePanelGroup>
+        </div>
       )}
-
       <ComposeModal
         open={isComposeOpen}
         onOpenChange={setIsComposeOpen}

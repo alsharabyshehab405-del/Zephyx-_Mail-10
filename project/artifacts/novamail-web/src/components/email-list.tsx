@@ -1,12 +1,14 @@
 import React from "react";
 import { isToday, isYesterday } from "date-fns";
-import { Archive, Check, ListTodo, Star, Paperclip, Search } from "lucide-react";
+import { Archive, Check, ListTodo, Star, Paperclip, Search, SlidersHorizontal, MoreHorizontal } from "lucide-react";
 import type { Email } from "@workspace/api-client-react";
 import { getListEmailsQueryKey, useMarkEmailRead, useMoveEmail, useToggleEmailStar } from "@workspace/api-client-react";
 import { updateEmailCategory, type EmailCategory } from "@/lib/feature-api";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { Badge } from "@/components/ui/badge";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useI18n } from "@/hooks/use-i18n";
@@ -104,6 +106,7 @@ function smartReasonKeys(signals: SmartSignals): string[] {
 }
 
 interface EmailListProps {
+  compact?: boolean;
   emails: Email[];
   selectedEmailId: string | null;
   onSelectEmail: (id: string) => void;
@@ -131,6 +134,7 @@ interface EmailListProps {
 }
 
 export function EmailList({
+  compact = false,
   emails,
   selectedEmailId,
   onSelectEmail,
@@ -318,26 +322,16 @@ export function EmailList({
   };
 
   const openEmailWithKeyboard = (event: React.KeyboardEvent<HTMLDivElement>, emailId: string) => {
+    if (event.target !== event.currentTarget) return;
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       onSelectEmail(emailId);
     }
   };
 
-  return (
-    <div className="novamail-smart-inbox novamail-dense-inbox novamail-global-list flex min-h-0 min-w-0 flex-1 w-full max-w-full flex-col overflow-hidden border-r border-border bg-background">
-      <div className="sticky top-0 z-10 border-b border-border bg-card/50 p-3 backdrop-blur supports-[backdrop-filter]:bg-card/50">
-        <div className="relative">
-          <Search className="absolute start-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-
-          <Input
-            type="search"
-            placeholder={t("inbox.search")}
-            className="border-border bg-background ps-9 shadow-none"
-            value={searchQuery}
-            onChange={(event) => setSearchQuery(event.target.value)}
-          />
-        </div>
+  const filtersActive = Boolean(category || smartSection !== "all" || dateFrom || dateTo || labelFilter || sizeMin || sizeMax || unreadOnly || hasAttachments);
+  const filters = (
+    <>
             <details className="mt-2 rounded-xl border border-border/60 bg-background">
               <summary className="cursor-pointer list-none px-3 py-2 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">{t("inbox.advancedFilters")}</summary>
               <div className="grid grid-cols-2 gap-2 border-t border-border/60 p-3">
@@ -350,7 +344,6 @@ export function EmailList({
                 <label className="flex h-8 items-center gap-2 rounded-md border px-2 text-xs text-muted-foreground"><input type="checkbox" aria-label={t("filters.attachments")} checked={hasAttachments === true} onChange={(event) => setHasAttachments(event.target.checked ? true : undefined)} />{t("filters.attachments")}</label>
               </div>
             </details>
-            {isOffline ? <div role="status" className="mt-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-100">{t("inbox.offlineNotice")}</div> : null}
         <div className="mt-3 space-y-2">
           <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">{t("inbox.smartSections")}</p>
           <div className="novamail-filter-scroller max-w-full min-w-0 overflow-x-auto overscroll-x-contain pb-1" role="presentation">
@@ -387,9 +380,40 @@ export function EmailList({
               </div>
             </div>
           </div>
+        </div>
+    </>
+  );
+  return (
+    <div className="novamail-smart-inbox novamail-dense-inbox novamail-global-list flex min-h-0 min-w-0 flex-1 w-full max-w-full flex-col overflow-hidden border-r border-border bg-background">
+      <div className="sticky top-0 z-10 border-b border-border bg-card/50 p-3 backdrop-blur supports-[backdrop-filter]:bg-card/50">
+        <div className="flex items-center gap-2">
+        <div className="relative min-w-0 flex-1">
+          <Search className="absolute start-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+
+          <Input
+            type="search"
+            placeholder={t("inbox.search")}
+            className="border-border bg-background ps-9 shadow-none"
+            value={searchQuery}
+            onChange={(event) => setSearchQuery(event.target.value)}
+          />
+        </div>
+          {compact && (
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button variant="outline" size="icon" aria-label={t("inbox.advancedFilters")}
+                  className={cn("shrink-0", filtersActive && "border-primary text-primary")}>
+                  <SlidersHorizontal />
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent collisionPadding={8} className="mailbox-popover" aria-label={t("inbox.advancedFilters")}>{filters}</PopoverContent>
+            </Popover>
+          )}
+        </div>
+        {!compact && filters}
+            {isOffline ? <div role="status" className="mt-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-100">{t("inbox.offlineNotice")}</div> : null}
           {quickActionNotice ? <p className="text-xs font-medium text-primary" aria-live="polite">{quickActionNotice}</p> : null}
           {categoryNotice ? <p className="text-xs font-medium text-primary" aria-live="polite">{categoryNotice}</p> : null}
-        </div>
       </div>
 
       <ScrollArea className="min-h-0 flex-1">
@@ -424,9 +448,35 @@ export function EmailList({
               const signals = getSmartSignals(email);
               const priority = smartPriority(signals);
               const reasonKeys = smartReasonKeys(signals);
+              const actions = (
+<div className="mt-2 flex flex-wrap items-center gap-2 border-t border-border/50 pt-2" onClick={(event) => event.stopPropagation()}>
+                  <label className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                    <span className="sr-only">{t("inbox.correctCategory")}</span>
+                    <select value={email.category} aria-label={t("inbox.correctCategory")} disabled={categoryActionId === email.id} onChange={(event) => void handleCategoryChange(event, email)} className="h-7 max-w-[150px] rounded-md border bg-background px-1.5 text-[10px] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                      {categoryOptions.map((option) => <option key={option.id} value={option.id}>{t(`inbox.${option.labelKey}`)}</option>)}
+                    </select>
+                  </label>
+                  <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-semibold", priority === "high" ? "bg-destructive/10 text-destructive" : priority === "normal" ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground")} title={t("inbox.priorityReason")}>
+                    {priority === "high" ? t("inbox.priorityHigh") : priority === "normal" ? t("inbox.priorityNormal") : t("inbox.priorityLow")}
+                  </span>
+                  {reasonKeys.map((reasonKey) => <Badge key={reasonKey} variant="outline" className="px-2 py-0.5 text-[10px]">{t(`inbox.${reasonKey}`)}</Badge>)}
+                  <span className="ms-auto flex items-center gap-1" aria-label={t("inbox.quickActions")}>
+                    <button type="button" className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50" aria-label={email.isRead ? t("inbox.markUnreadQuick") : t("inbox.markReadQuick")} title={email.isRead ? t("inbox.markUnreadQuick") : t("inbox.markReadQuick")} disabled={quickActionId === `read:${email.id}`} onClick={(event) => void handleQuickAction(event, email, "read")}>
+                      {quickActionId === `read:${email.id}` ? <span className="block h-3.5 w-3.5 animate-pulse rounded-full bg-muted-foreground" /> : <Check className="h-3.5 w-3.5" />}
+                    </button>
+                    <button type="button" className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50" aria-label={t("inbox.archiveQuick")} title={t("inbox.archiveQuick")} disabled={quickActionId === `archive:${email.id}`} onClick={(event) => void handleQuickAction(event, email, "archive")}>
+                      {quickActionId === `archive:${email.id}` ? <span className="block h-3.5 w-3.5 animate-pulse rounded-full bg-muted-foreground" /> : <Archive className="h-3.5 w-3.5" />}
+                    </button>
+                    <button type="button" className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50" aria-label={t("inbox.createTaskQuick")} title={t("inbox.createTaskQuick")} disabled={quickActionId === `task:${email.id}`} onClick={(event) => void handleQuickAction(event, email, "task")}>
+                      {quickActionId === `task:${email.id}` ? <span className="block h-3.5 w-3.5 animate-pulse rounded-full bg-muted-foreground" /> : <ListTodo className="h-3.5 w-3.5" />}
+                    </button>
+                  </span>
+                </div>
+              );
               return (
               <div
                 key={email.id}
+                data-message-id={email.id}
                 role="button"
                 tabIndex={0}
                 aria-label={`${t("email.open")}: ${email.subject || t("email.noSubject")}`}
@@ -530,29 +580,14 @@ export function EmailList({
                   </div>
                 )}
 
-                <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-border/50 pt-2" onClick={(event) => event.stopPropagation()}>
-                  <label className="flex items-center gap-1 text-[10px] text-muted-foreground">
-                    <span className="sr-only">{t("inbox.correctCategory")}</span>
-                    <select value={email.category} aria-label={t("inbox.correctCategory")} disabled={categoryActionId === email.id} onChange={(event) => void handleCategoryChange(event, email)} className="h-7 max-w-[150px] rounded-md border bg-background px-1.5 text-[10px] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-                      {categoryOptions.map((option) => <option key={option.id} value={option.id}>{t(`inbox.${option.labelKey}`)}</option>)}
-                    </select>
-                  </label>
-                  <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-semibold", priority === "high" ? "bg-destructive/10 text-destructive" : priority === "normal" ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground")} title={t("inbox.priorityReason")}>
-                    {priority === "high" ? t("inbox.priorityHigh") : priority === "normal" ? t("inbox.priorityNormal") : t("inbox.priorityLow")}
-                  </span>
-                  {reasonKeys.map((reasonKey) => <Badge key={reasonKey} variant="outline" className="px-2 py-0.5 text-[10px]">{t(`inbox.${reasonKey}`)}</Badge>)}
-                  <span className="ms-auto flex items-center gap-1" aria-label={t("inbox.quickActions")}>
-                    <button type="button" className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50" aria-label={email.isRead ? t("inbox.markUnreadQuick") : t("inbox.markReadQuick")} title={email.isRead ? t("inbox.markUnreadQuick") : t("inbox.markReadQuick")} disabled={quickActionId === `read:${email.id}`} onClick={(event) => void handleQuickAction(event, email, "read")}>
-                      {quickActionId === `read:${email.id}` ? <span className="block h-3.5 w-3.5 animate-pulse rounded-full bg-muted-foreground" /> : <Check className="h-3.5 w-3.5" />}
-                    </button>
-                    <button type="button" className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50" aria-label={t("inbox.archiveQuick")} title={t("inbox.archiveQuick")} disabled={quickActionId === `archive:${email.id}`} onClick={(event) => void handleQuickAction(event, email, "archive")}>
-                      {quickActionId === `archive:${email.id}` ? <span className="block h-3.5 w-3.5 animate-pulse rounded-full bg-muted-foreground" /> : <Archive className="h-3.5 w-3.5" />}
-                    </button>
-                    <button type="button" className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50" aria-label={t("inbox.createTaskQuick")} title={t("inbox.createTaskQuick")} disabled={quickActionId === `task:${email.id}`} onClick={(event) => void handleQuickAction(event, email, "task")}>
-                      {quickActionId === `task:${email.id}` ? <span className="block h-3.5 w-3.5 animate-pulse rounded-full bg-muted-foreground" /> : <ListTodo className="h-3.5 w-3.5" />}
-                    </button>
-                  </span>
-                </div>
+                {compact ? (
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <button type="button" className="mailbox-row-more" aria-label={t("inbox.quickActions")} onClick={(event) => event.stopPropagation()}><MoreHorizontal size={18} /></button>
+                    </PopoverTrigger>
+                    <PopoverContent className="mailbox-popover" aria-label={t("inbox.quickActions")} onClick={(event) => event.stopPropagation()}>{actions}</PopoverContent>
+                  </Popover>
+                ) : actions}
               </div>
             ); })}
           </div>
