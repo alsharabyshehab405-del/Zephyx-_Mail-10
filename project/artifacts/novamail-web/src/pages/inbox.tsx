@@ -1,3 +1,4 @@
+import { useMailboxSelection } from "@/hooks/use-mailbox-selection";
 import { useEffect, useMemo, useRef, useState } from "react";
 import React from "react";
 import { useLocation, useParams } from "wouter";
@@ -232,7 +233,7 @@ export default function Inbox() {
   const [composeDefaults, setComposeDefaults] = useState<ComposeDefaults>({});
 
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const [accountId, setAccountId] = useState("all");
+  const [accountId, setAccountId] = useMailboxSelection();
   const [focusMode, setFocusMode] = useState<FocusMode>("focus");
 
   const standardFolders = [

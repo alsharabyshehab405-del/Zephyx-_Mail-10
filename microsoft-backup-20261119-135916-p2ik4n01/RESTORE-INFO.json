@@ -1,0 +1,11 @@
+{
+  "root": "/home/runner/workspace/project",
+  "new_files": [
+    "artifacts/novamail-web/src/hooks/use-mailbox-selection.ts"
+  ],
+  "replaced_files": [
+    "artifacts/novamail-web/src/pages/inbox.tsx",
+    "artifacts/novamail-web/src/pages/workspace.tsx",
+    "artifacts/novamail-web/src/components/productivity-context-controls.tsx"
+  ]
+}

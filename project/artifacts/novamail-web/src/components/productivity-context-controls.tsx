@@ -22,7 +22,6 @@ export function ProductivityContextControls({ accountId, focusMode, onAccountCha
   const accountsQuery = useQuery({ queryKey: ["productivity-accounts"], queryFn: listProductivityAccounts });
   const accountMutation = useMutation({
     mutationFn: setActiveProductivityAccount,
-    onSuccess: ({ activeAccountId }) => onAccountChange(activeAccountId),
   });
   const focusMutation = useMutation({
     mutationFn: setFocusMode,
@@ -45,7 +44,7 @@ export function ProductivityContextControls({ accountId, focusMode, onAccountCha
           onChange={(event) => {
             const nextAccount = event.target.value;
             onAccountChange(nextAccount);
-            accountMutation.mutate(nextAccount === "all" || nextAccount === "local" ? nextAccount === "local" ? null : null : nextAccount);
+            accountMutation.mutate(nextAccount === "all" || nextAccount === "local" ? null : nextAccount);
           }}
           disabled={accountsQuery.isLoading || accountMutation.isPending}
           className="h-10 min-w-0 rounded-md border border-input bg-background px-3"

@@ -1,3 +1,4 @@
+import { useMailboxSelection } from "@/hooks/use-mailbox-selection";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -105,7 +106,7 @@ export default function Workspace() {
   const { t, locale } = useI18n();
   const [query, setQuery] = useState("");
   const [submittedQuery, setSubmittedQuery] = useState("");
-  const [accountId, setAccountId] = useState("all");
+  const [accountId, setAccountId] = useMailboxSelection();
   const [focusMode, setFocusMode] = useState<FocusMode>("focus");
   const [senderFilter, setSenderFilter] = useState("");
   const [fromDateFilter, setFromDateFilter] = useState("");
@@ -222,7 +223,6 @@ export default function Workspace() {
     if (!preferencesQuery.data || preferencesHydrated) return;
     setDensity(preferencesQuery.data.inboxDensity);
     setInboxLayout(preferencesQuery.data.inboxLayout);
-    setAccountId(preferencesQuery.data.activeAccountId ?? "all");
     setFocusMode(preferencesQuery.data.focusMode ?? "focus");
     setAccentColor(preferencesQuery.data.accentColor);
     setTheme(preferencesQuery.data.theme);
