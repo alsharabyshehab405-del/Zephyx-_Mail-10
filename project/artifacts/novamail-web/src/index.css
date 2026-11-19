@@ -6862,3 +6862,10 @@ body,
 [data-compact-mailbox] .novamail-email-row[data-unread="true"] .novamail-email-sender::before {
   content: none;
 }
+
+/* The desktop folder pane is user-resizable. Fit its actual width. */
+[data-panel] > .novamail-global-sidebar {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}

@@ -54,10 +54,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: "inbox", route: "/", labelKey: "folder.inbox", icon: Inbox, badge: stats?.inboxUnread },
     { id: "starred", route: "/folder/starred", labelKey: "folder.starred", icon: Star, badge: stats?.starredCount },
     { id: "snoozed", route: "/folder/snoozed", labelKey: "navigation.snoozed", icon: Clock },
-    { id: "sent", route: "/folder/sent", labelKey: "folder.sent", icon: Send },
+    { id: "sent", route: "/folder/sent", labelKey: "folder.sent", icon: Send, badge: stats?.sentCount },
     { id: "drafts", route: "/folder/drafts", labelKey: "folder.drafts", icon: FileText, badge: stats?.draftsCount },
     { id: "archive", route: "/folder/archive", labelKey: "folder.archive", icon: Archive },
-    { id: "trash", route: "/folder/trash", labelKey: "folder.trash", icon: Trash2 },
+    { id: "trash", route: "/folder/trash", labelKey: "folder.trash", icon: Trash2, badge: stats?.trashCount },
     { id: "spam", route: "/folder/spam", labelKey: "folder.spam", icon: AlertOctagon, badge: stats?.spamCount },
     { id: "workspace", route: "/workspace", labelKey: "navigation.workspace", icon: LayoutDashboard },
     { id: "ai", route: "/ai", labelKey: "navigation.ai", icon: Sparkles },
@@ -124,8 +124,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <Icon className={cn("w-4 h-4 shrink-0", isActive && "text-indigo-400")} />
                 <span className="truncate">{t(item.labelKey)}</span>
               </span>
-              {!!item.badge && item.badge > 0 ? (
-                <span className="bg-indigo-500/20 text-indigo-400 text-xs px-2 py-0.5 rounded-full font-semibold">
+              {typeof item.badge === "number" ? (
+                <span className="shrink-0 tabular-nums bg-indigo-500/20 text-indigo-400 text-xs px-2 py-0.5 rounded-full font-semibold">
                   {item.badge}
                 </span>
               ) : null}
