@@ -1,11 +1,9 @@
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { useEffect } from "react";
 import { MailWarning } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { useI18n } from "@/hooks/use-i18n";
 import { useToast } from "@/hooks/use-toast";
-import { useIsMobile } from "@/hooks/use-mobile";
 import { Button } from "@/components/ui/button";
 import { requestEmailVerification, getApiErrorMessage } from "@/lib/auth-api";
 
@@ -13,49 +11,28 @@ export function EmailVerificationBanner({ collapsible = false }: { collapsible?:
   const { user } = useAuth();
   const { t } = useI18n();
   const { toast } = useToast();
-  const isMobile = useIsMobile();
   const [verificationComplete, setVerificationComplete] = useState(false);
   const collapseStorageKey = `zephyx-email-verification-banner-collapsed:${user?.id || user?.email || "account"}`;
   const [collapsed, setCollapsed] = useState(() => {
     if (!collapsible || typeof window === "undefined") return false;
+    const mobileDefault = window.matchMedia("(max-width: 1023px), (max-width: 1280px) and (orientation: portrait) and (pointer: coarse)").matches;
     try {
-      return window.localStorage.getItem(collapseStorageKey) === "true";
+      const saved = window.localStorage.getItem(collapseStorageKey);
+      return saved === null ? mobileDefault : saved === "true";
     } catch {
-      return false;
+      return mobileDefault;
     }
   });
 
-  useEffect(() => {
-    if (!collapsible || !isMobile || typeof window === "undefined") return;
-    try {
-      if (window.localStorage.getItem(collapseStorageKey) === null) {
-        setCollapsed(true);
-        window.localStorage.setItem(collapseStorageKey, "true");
-      }
-    } catch {
-      // A mobile-first default is still useful when storage is unavailable.
-      setCollapsed(true);
-    }
-  }, [collapseStorageKey, collapsible, isMobile]);
-
-  const handleToggle = (event: React.SyntheticEvent<HTMLDetailsElement>) => {
-    if (!collapsible) return;
-    setCollapsed(!event.currentTarget.open);
-  };
-
   const handleSummaryClick = (event: React.MouseEvent<HTMLElement>) => {
-    if (!collapsible) return;
-    const details = event.currentTarget.parentElement as HTMLDetailsElement | null;
-    if (!details) return;
-    window.setTimeout(() => {
-      const nextCollapsed = !details.open;
-      setCollapsed(nextCollapsed);
-      try {
-        window.localStorage.setItem(collapseStorageKey, String(nextCollapsed));
-      } catch {
-        // Local persistence is best effort; verification remains available in this session.
-      }
-    }, 0);
+    event.preventDefault();
+    const next = !collapsed;
+    setCollapsed(next);
+    try {
+      window.localStorage.setItem(collapseStorageKey, String(next));
+    } catch {
+      // The toggle still works when browser storage is unavailable.
+    }
   };
 
   const verificationMutation = useMutation({
@@ -118,7 +95,6 @@ export function EmailVerificationBanner({ collapsible = false }: { collapsible?:
     <details
       className="novamail-inbox-verification-collapsible border-b border-amber-500/30"
       open={!collapsed}
-      onToggle={handleToggle}
       data-collapsed={collapsed ? "true" : "false"}
     >
       <summary onClick={handleSummaryClick} className="cursor-pointer bg-amber-500/10 px-4 py-2 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">

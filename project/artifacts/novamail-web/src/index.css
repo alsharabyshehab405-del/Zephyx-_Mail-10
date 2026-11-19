@@ -6851,3 +6851,14 @@ body,
   min-height: 32px;
   margin: 0;
 }
+
+/* Radix measures scrolling content using an intrinsic-width table. Constrain
+   the vertical mailbox viewport even when a preview contains an unbroken URL. */
+[data-compact-mailbox] .novamail-global-list [data-radix-scroll-area-viewport] > div {
+  display: block !important;
+  width: 100%;
+  max-width: 100%;
+}
+[data-compact-mailbox] .novamail-email-row[data-unread="true"] .novamail-email-sender::before {
+  content: none;
+}
