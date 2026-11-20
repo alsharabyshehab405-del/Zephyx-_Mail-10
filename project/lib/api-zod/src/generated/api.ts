@@ -2400,7 +2400,7 @@ export const GetAiPhishingAnalysisResponse = zod.object({
   "emailId": zod.string(),
   "organizationId": zod.string(),
   "userId": zod.string(),
-  "riskScore": zod.number().min(getAiPhishingAnalysisResponseAnalysisOneRiskScoreMin).max(getAiPhishingAnalysisResponseAnalysisOneRiskScoreMax),
+  "riskScore": zod.number().min(getAiPhishingAnalysisResponseAnalysisOneRiskScoreMin).max(getAiPhishingAnalysisResponseAnalysisOneRiskScoreMax).nullable(),
   "verdict": zod.enum(['safe', 'suspicious', 'dangerous', 'blocked', 'not_configured']),
   "reasons": zod.array(zod.object({
   "code": zod.string().max(getAiPhishingAnalysisResponseAnalysisOneReasonsItemCodeMax),
@@ -2467,7 +2467,7 @@ export const RequestAiPhishingAnalysisResponse = zod.object({
   "emailId": zod.string(),
   "organizationId": zod.string(),
   "userId": zod.string(),
-  "riskScore": zod.number().min(requestAiPhishingAnalysisResponseAnalysisRiskScoreMin).max(requestAiPhishingAnalysisResponseAnalysisRiskScoreMax),
+  "riskScore": zod.number().min(requestAiPhishingAnalysisResponseAnalysisRiskScoreMin).max(requestAiPhishingAnalysisResponseAnalysisRiskScoreMax).nullable(),
   "verdict": zod.enum(['safe', 'suspicious', 'dangerous', 'blocked', 'not_configured']),
   "reasons": zod.array(zod.object({
   "code": zod.string().max(requestAiPhishingAnalysisResponseAnalysisReasonsItemCodeMax),

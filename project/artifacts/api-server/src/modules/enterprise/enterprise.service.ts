@@ -154,8 +154,9 @@ export async function getSecuritySummary(userId: string, organizationId: string)
   const incidents = await db.select({ status: securityIncidentsTable.status, severity: securityIncidentsTable.severity }).from(securityIncidentsTable).where(eq(securityIncidentsTable.organizationId, organizationId));
   const feedback = await db.select({ feedbackType: emailSecurityFeedbackTable.feedbackType }).from(emailSecurityFeedbackTable).where(eq(emailSecurityFeedbackTable.organizationId, organizationId));
   const aiPhishing = userIds.length ? await db.select({ verdict: emailAiPhishingAnalysesTable.verdict, riskScore: emailAiPhishingAnalysesTable.riskScore }).from(emailAiPhishingAnalysesTable).where(and(eq(emailAiPhishingAnalysesTable.organizationId, organizationId), inArray(emailAiPhishingAnalysesTable.userId, userIds))) : [];
+  const completedAiPhishing = aiPhishing.filter((row) => row.verdict !== "not_configured");
   const riskSummary = { safe: 0, suspicious: 0, dangerous: 0, blocked: 0 };
-  for (const analysis of aiPhishing) {
+  for (const analysis of completedAiPhishing) {
     if (analysis.verdict === "blocked" || analysis.verdict === "dangerous") riskSummary.dangerous += 1;
     else if (analysis.verdict === "suspicious") riskSummary.suspicious += 1;
     else if (analysis.verdict === "safe") riskSummary.safe += 1;
@@ -167,11 +168,11 @@ export async function getSecuritySummary(userId: string, organizationId: string)
     members: userIds.length,
     analyzedMessages: analyses.length,
     riskSummary,
-    averageSpamScore: aiPhishing.length ? Math.round(aiPhishing.reduce((sum, item) => sum + item.riskScore, 0) / aiPhishing.length) : 0,
+    averageSpamScore: completedAiPhishing.length ? Math.round(completedAiPhishing.reduce((sum, item) => sum + item.riskScore, 0) / completedAiPhishing.length) : 0,
     openIncidents,
     criticalIncidents,
     reports: { spam: feedback.filter((row) => row.feedbackType === "spam").length, phishing: feedback.filter((row) => row.feedbackType === "phishing").length },
-    aiPhishing: { enabled: access.organization.aiPhishingEnabled && Boolean(access.organization.aiPhishingConsentAt), provider: threatAnalysisProviderStatus(), analyzedMessages: aiPhishing.length, safe: aiPhishing.filter((row) => row.verdict === "safe").length, suspicious: aiPhishing.filter((row) => row.verdict === "suspicious").length, dangerous: aiPhishing.filter((row) => row.verdict === "dangerous").length, blocked: aiPhishing.filter((row) => row.verdict === "blocked").length, averageRiskScore: aiPhishing.length ? Math.round(aiPhishing.reduce((sum, row) => sum + row.riskScore, 0) / aiPhishing.length) : 0 },
+    aiPhishing: { enabled: access.organization.aiPhishingEnabled && Boolean(access.organization.aiPhishingConsentAt), provider: threatAnalysisProviderStatus(), analyzedMessages: completedAiPhishing.length, safe: completedAiPhishing.filter((row) => row.verdict === "safe").length, suspicious: completedAiPhishing.filter((row) => row.verdict === "suspicious").length, dangerous: completedAiPhishing.filter((row) => row.verdict === "dangerous").length, blocked: completedAiPhishing.filter((row) => row.verdict === "blocked").length, averageRiskScore: completedAiPhishing.length ? Math.round(completedAiPhishing.reduce((sum, row) => sum + row.riskScore, 0) / completedAiPhishing.length) : 0 },
     providerState: "NOT_CONFIGURED" as const,
     generatedAt: new Date().toISOString(),
   };

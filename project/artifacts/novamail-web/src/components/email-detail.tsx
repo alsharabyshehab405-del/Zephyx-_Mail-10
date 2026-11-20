@@ -344,13 +344,23 @@ export function EmailDetail({ email, onReply, onReplyAll, onForward, onClose, cu
     };
   }, [email?.id, email?.aiSummary]);
 
+  const aiPhishingStatusLabel = (analysis: AiPhishingResult): string => {
+    if (analysis.verdict !== "not_configured") {
+      return t(`email.securityState${analysis.verdict.charAt(0).toUpperCase() + analysis.verdict.slice(1)}`);
+    }
+    const code = analysis.reasons[0]?.code;
+    if (code === "organization_consent_required") return t("email.aiPhishingConsentMissing");
+    if (code === "provider_not_configured") return t("email.aiPhishingProviderMissing");
+    return t("email.aiPhishingNotConfigured"); // compatibility with older stored results
+  };
+
   const runAiPhishingAnalysis = async () => {
     if (!email) return;
     setAiPhishingBusy(true);
     try {
       const { analysis } = await requestAiPhishingAnalysis(email.id, undefined, locale);
       setAiPhishing(analysis);
-      toast({ title: analysis.verdict === "not_configured" ? t("email.aiPhishingNotConfigured") : t("email.aiPhishingAnalysisReady") });
+      toast({ title: analysis.verdict === "not_configured" ? aiPhishingStatusLabel(analysis) : t("email.aiPhishingAnalysisReady") });
     } catch (error: unknown) {
       toast({ title: t("email.aiPhishingAnalysisFailed"), description: error instanceof Error ? error.message : t("email.aiPhishingAnalysisFailed"), variant: "destructive" });
     } finally {
@@ -1282,7 +1292,7 @@ export function EmailDetail({ email, onReply, onReplyAll, onForward, onClose, cu
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
                   <h3 className="font-semibold text-foreground">{t("email.aiPhishingAsk")}</h3>
-                  <p className="mt-1 text-sm text-muted-foreground">{t("email.aiPhishingConsentRequired")}</p>
+                  <p className="mt-1 text-sm text-muted-foreground">{aiPhishing ? (aiPhishing.verdict === "not_configured" ? aiPhishingStatusLabel(aiPhishing) : t("email.aiPhishingAnalysisReady")) : t("email.aiPhishingConsentRequired")}</p>
                 </div>
                 <Button type="button" size="sm" variant="outline" aria-label={t("email.aiPhishingAsk")} disabled={aiPhishingBusy || aiPhishingLoading} onClick={() => void runAiPhishingAnalysis()}>
                   {aiPhishingBusy ? <Loader2 className="me-2 h-4 w-4 animate-spin" /> : <Sparkles className="me-2 h-4 w-4" />}
@@ -1291,10 +1301,14 @@ export function EmailDetail({ email, onReply, onReplyAll, onForward, onClose, cu
               </div>
               {aiPhishing && <div className="mt-4 rounded-md border bg-muted/20 p-3" data-testid="ai-phishing-result">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-medium">{aiPhishing.verdict === "not_configured" ? t("email.aiPhishingNotConfigured") : t(`email.securityState${aiPhishing.verdict.charAt(0).toUpperCase() + aiPhishing.verdict.slice(1)}`)}</span>
-                  <bdi dir="ltr" className="text-sm text-muted-foreground">{t("email.aiPhishingRiskScore")}: {aiPhishing.riskScore}/100</bdi>
+                  <span className="font-medium">{aiPhishingStatusLabel(aiPhishing)}</span>
+                  {aiPhishing.verdict === "not_configured" || aiPhishing.riskScore === null ? (
+                    <span className="text-sm text-muted-foreground">{t("email.aiPhishingNotAnalyzed")}</span>
+                  ) : (
+                    <bdi dir="ltr" className="text-sm text-muted-foreground">{t("email.aiPhishingRiskScore")}: {aiPhishing.riskScore}/100</bdi>
+                  )}
                 </div>
-                <p className="mt-2 text-sm">{aiPhishing.reasons[0]?.label || t("email.aiPhishingNotConfigured")}</p>
+                <p className="mt-2 text-sm">{aiPhishing.verdict === "not_configured" ? aiPhishingStatusLabel(aiPhishing) : (aiPhishing.reasons[0]?.label || t("email.aiPhishingNotConfigured"))}</p>
                 <p className="mt-1 text-sm text-muted-foreground">{aiPhishing.recommendedAction}</p>
                 <details className="mt-3 rounded border p-2">
                   <summary className="cursor-pointer text-sm font-medium">{t("email.aiPhishingTechnicalDetails")}</summary>

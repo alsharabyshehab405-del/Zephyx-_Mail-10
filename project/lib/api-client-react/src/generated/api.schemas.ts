@@ -1853,7 +1853,7 @@ export interface AiPhishingAnalysis {
      * @minimum 0
      * @maximum 100
      */
-  riskScore: number;
+  riskScore: number | null;
   verdict: AiPhishingAnalysisVerdict;
   reasons: AiPhishingAnalysisReasonsItem[];
   evidence: AiPhishingAnalysisEvidenceItem[];

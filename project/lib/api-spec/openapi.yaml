@@ -3655,7 +3655,7 @@ components:
         emailId: { type: string }
         organizationId: { type: string }
         userId: { type: string }
-        riskScore: { type: integer, minimum: 0, maximum: 100 }
+        riskScore: { type: [integer, "null"], minimum: 0, maximum: 100 }
         verdict: { type: string, enum: [safe, suspicious, dangerous, blocked, not_configured] }
         reasons:
           type: array

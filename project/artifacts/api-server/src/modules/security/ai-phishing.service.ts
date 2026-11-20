@@ -27,7 +27,8 @@ export type AiPhishingResult = {
   emailId: string;
   organizationId: string;
   userId: string;
-  riskScore: number;
+  // Null means the AI provider did not analyze this email; zero is a valid score only after a real analysis.
+  riskScore: number | null;
   verdict: AiPhishingVerdict;
   reasons: AiPhishingReason[];
   evidence: AiPhishingEvidence[];
@@ -113,7 +114,7 @@ function resultFromRow(row: EmailAiPhishingAnalysis): AiPhishingResult {
     emailId: row.emailId,
     organizationId: row.organizationId,
     userId: row.userId,
-    riskScore: row.riskScore,
+    riskScore: row.verdict === "not_configured" ? null : row.riskScore,
     verdict: row.verdict as AiPhishingVerdict,
     reasons: row.reasons,
     evidence: row.evidence,
@@ -125,19 +126,26 @@ function resultFromRow(row: EmailAiPhishingAnalysis): AiPhishingResult {
   };
 }
 
-function notConfiguredResult(emailId: string, userId: string, organizationId: string): Omit<AiPhishingResult, "id" | "analyzedAt"> {
-  const status = threatAnalysisProviderStatus();
+type UnavailableReason = "organization_consent_required" | "provider_not_configured";
+
+function notConfiguredResult(emailId: string, userId: string, organizationId: string, reason: UnavailableReason): Omit<AiPhishingResult, "id" | "analyzedAt"> {
+  const consentRequired = reason === "organization_consent_required";
+  const status = consentRequired ? null : threatAnalysisProviderStatus();
   return {
     emailId,
     userId,
     organizationId,
-    riskScore: 0,
+    riskScore: null,
     verdict: "not_configured",
-    reasons: [{ code: "provider_not_configured", label: "No approved AI phishing provider is configured for this request." }],
+    reasons: [consentRequired
+      ? { code: reason, label: "Organization approval for AI phishing analysis is missing or disabled." }
+      : { code: reason, label: "No valid AI phishing analysis provider is configured on the server." }],
     evidence: [],
-    recommendedAction: "Ask an administrator to configure and approve an AI phishing provider, or review the message using the built-in security checks.",
-    provider: status.provider ?? "none",
-    model: status.model,
+    recommendedAction: consentRequired
+      ? "Ask an organization owner or administrator to enable and approve AI phishing analysis. Built-in security checks remain available."
+      : "Ask a server administrator to configure an approved AI phishing provider. Built-in security checks remain available.",
+    provider: status?.provider ?? "none",
+    model: status?.model ?? null,
     analysisVersion: "v1",
   };
 }
@@ -171,10 +179,10 @@ function circuitSuccess(): void { circuit = { failures: 0, openUntil: 0 }; }
 async function persist(userId: string, emailId: string, organizationId: string, input: Omit<AiPhishingResult, "id" | "analyzedAt">, tokenUsage: { inputTokens?: number; outputTokens?: number }): Promise<AiPhishingResult> {
   const now = new Date();
   const [row] = await db.insert(emailAiPhishingAnalysesTable).values({
-    id: randomUUID(), emailId, userId, organizationId, riskScore: input.riskScore, verdict: input.verdict, reasons: input.reasons, evidence: input.evidence, recommendedAction: input.recommendedAction, provider: input.provider, model: input.model, analysisVersion: input.analysisVersion, inputTokens: tokenUsage.inputTokens ?? null, outputTokens: tokenUsage.outputTokens ?? null, analyzedAt: now, createdAt: now,
+    id: randomUUID(), emailId, userId, organizationId, riskScore: input.riskScore ?? 0, verdict: input.verdict, reasons: input.reasons, evidence: input.evidence, recommendedAction: input.recommendedAction, provider: input.provider, model: input.model, analysisVersion: input.analysisVersion, inputTokens: tokenUsage.inputTokens ?? null, outputTokens: tokenUsage.outputTokens ?? null, analyzedAt: now, createdAt: now,
   }).onConflictDoUpdate({
     target: [emailAiPhishingAnalysesTable.emailId, emailAiPhishingAnalysesTable.organizationId, emailAiPhishingAnalysesTable.userId],
-    set: { riskScore: input.riskScore, verdict: input.verdict, reasons: input.reasons, evidence: input.evidence, recommendedAction: input.recommendedAction, provider: input.provider, model: input.model, analysisVersion: input.analysisVersion, inputTokens: tokenUsage.inputTokens ?? null, outputTokens: tokenUsage.outputTokens ?? null, analyzedAt: now },
+    set: { riskScore: input.riskScore ?? 0, verdict: input.verdict, reasons: input.reasons, evidence: input.evidence, recommendedAction: input.recommendedAction, provider: input.provider, model: input.model, analysisVersion: input.analysisVersion, inputTokens: tokenUsage.inputTokens ?? null, outputTokens: tokenUsage.outputTokens ?? null, analyzedAt: now },
   }).returning();
   if (!row) throw new Error("AI phishing analysis could not be persisted");
   return resultFromRow(row);
@@ -200,14 +208,14 @@ export async function requestAiPhishingAnalysis(userId: string, emailId: string,
   if (organizationId !== "personal") {
     const access = await getOrganizationAccess(userId, organizationId);
     if (!access.organization.aiPhishingEnabled || !access.organization.aiPhishingConsentAt) {
-      const result = await persist(userId, emailId, organizationId, notConfiguredResult(emailId, userId, organizationId), {});
-      await db.insert(auditLogsTable).values({ id: randomUUID(), userId, organizationId: organizationId === "personal" ? null : organizationId, action: "ai.phishing.analysis_not_configured", targetType: "email", targetId: emailId, success: true, metadata: { provider: "none", reason: "organization_consent_or_provider_missing" } });
+      const result = await persist(userId, emailId, organizationId, notConfiguredResult(emailId, userId, organizationId, "organization_consent_required"), {});
+      await db.insert(auditLogsTable).values({ id: randomUUID(), userId, organizationId: organizationId === "personal" ? null : organizationId, action: "ai.phishing.analysis_not_configured", targetType: "email", targetId: emailId, success: true, metadata: { provider: "none", reason: "organization_consent_required" } });
       return result;
     }
   }
   const provider = getThreatAnalysisProvider();
   if (!provider) {
-    const result = await persist(userId, emailId, organizationId, notConfiguredResult(emailId, userId, organizationId), {});
+    const result = await persist(userId, emailId, organizationId, notConfiguredResult(emailId, userId, organizationId, "provider_not_configured"), {});
     await db.insert(auditLogsTable).values({ id: randomUUID(), userId, organizationId: organizationId === "personal" ? null : organizationId, action: "ai.phishing.analysis_not_configured", targetType: "email", targetId: emailId, success: true, metadata: { provider: "none", reason: "provider_missing" } });
     return result;
   }

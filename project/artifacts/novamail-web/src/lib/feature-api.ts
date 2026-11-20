@@ -49,7 +49,7 @@ export type AiPhishingResult = {
   emailId: string;
   organizationId: string;
   userId: string;
-  riskScore: number;
+  riskScore: number | null;
   verdict: AiPhishingVerdict;
   reasons: Array<{ code: string; label: string }>;
   evidence: Array<{ type: string; summary: string }>;

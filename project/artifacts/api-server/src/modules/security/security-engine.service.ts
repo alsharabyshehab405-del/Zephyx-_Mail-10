@@ -19,7 +19,7 @@ export async function getUnifiedSecurityEngine(userId: string, emailId: string, 
   const scopedAnalyses = organizationId === "personal" ? [] : await db.select({ fromEmail: emailsTable.fromEmail, userId: emailAiPhishingAnalysesTable.userId, verdict: emailAiPhishingAnalysesTable.verdict, analyzedAt: emailAiPhishingAnalysesTable.analyzedAt }).from(emailAiPhishingAnalysesTable).innerJoin(emailsTable, eq(emailsTable.id, emailAiPhishingAnalysesTable.emailId)).where(and(eq(emailAiPhishingAnalysesTable.organizationId, organizationId), gte(emailAiPhishingAnalysesTable.analyzedAt, since)));
   const scopedFeedback = await db.select({ feedbackType: emailSecurityFeedbackTable.feedbackType }).from(emailSecurityFeedbackTable).where(and(eq(emailSecurityFeedbackTable.userId, userId), eq(emailSecurityFeedbackTable.organizationId, organizationId)));
   const senderDomain = email.fromEmail.split("@").pop()?.toLowerCase() ?? "unknown";
-  const sameDomainCount = scopedAnalyses.filter((row) => row.fromEmail.split("@").pop()?.toLowerCase() === senderDomain).length;
+  const sameDomainCount = scopedAnalyses.filter((row) => row.verdict !== "not_configured" && row.fromEmail.split("@").pop()?.toLowerCase() === senderDomain).length;
   const providers = securityProviderStatus();
   return {
     emailId,
@@ -32,7 +32,7 @@ export async function getUnifiedSecurityEngine(userId: string, emailId: string, 
     campaignSignals: { sameSenderDomainAnalysisCount: sameDomainCount, detected: sameDomainCount >= 2, scope: organizationId === "personal" ? "user" as const : "organization" as const, basis: "locally persisted analyses only" },
     authenticationSignals: { spf: local.spfResult, dkim: local.dkimResult, dmarc: local.dmarcResult, source: local.authenticationSource },
     accountScopedSignals: { feedback: { spam: scopedFeedback.filter((row) => row.feedbackType === "spam").length, notSpam: scopedFeedback.filter((row) => row.feedbackType === "not_spam").length, phishing: scopedFeedback.filter((row) => row.feedbackType === "phishing").length, notPhishing: scopedFeedback.filter((row) => row.feedbackType === "not_phishing").length }, userId },
-    riskScoring: { localOverallRisk: local.overallRisk, localSpamScore: local.spamScore, aiRiskScore: ai?.riskScore ?? null, aiCannotBlock: true, inputs: ["local_url_heuristics", "authentication_results", "organization_scoped_campaign_counts", "account_scoped_feedback"] },
+    riskScoring: { localOverallRisk: local.overallRisk, localSpamScore: local.spamScore, aiRiskScore: ai?.verdict === "not_configured" ? null : ai?.riskScore ?? null, aiCannotBlock: true, inputs: ["local_url_heuristics", "authentication_results", "organization_scoped_campaign_counts", "account_scoped_feedback"] },
     generatedAt: new Date().toISOString(),
   };
 }

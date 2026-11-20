@@ -52,23 +52,29 @@ type ProviderConfig = {
 };
 
 const DEFAULT_MODEL = "gpt-5-mini";
+const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
+const GEMINI_OPENAI_COMPAT_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
 const MAX_RETRIES = 2;
 const REQUEST_TIMEOUT_MS = 8_000;
 
 function providerConfig(env: NodeJS.ProcessEnv = process.env): ProviderConfig | null {
   const name = env.THREAT_ANALYSIS_PROVIDER?.trim();
+  const isGemini = name?.toLowerCase() === "gemini";
   const endpoint = env.THREAT_ANALYSIS_API_URL?.trim();
-  const apiKey = env.THREAT_ANALYSIS_API_KEY?.trim();
-  const model = env.THREAT_ANALYSIS_MODEL?.trim() || DEFAULT_MODEL;
+  // Gemini must use its own key, never accidentally forward an OpenAI key.
+  const apiKey = isGemini ? env.GEMINI_API_KEY?.trim() : env.THREAT_ANALYSIS_API_KEY?.trim();
+  const model = env.THREAT_ANALYSIS_MODEL?.trim() || (isGemini ? DEFAULT_GEMINI_MODEL : DEFAULT_MODEL);
   if (!name || !endpoint || !apiKey) return null;
   try {
     const parsed = new URL(endpoint);
     const local = parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost";
     if (parsed.protocol !== "https:" && !(local && env.NODE_ENV !== "production")) return null;
+    // Pin Gemini to Google's official HTTPS endpoint to avoid leaking its credential.
+    if (isGemini && (parsed.href !== GEMINI_OPENAI_COMPAT_ENDPOINT || !/^gemini-[a-z0-9.-]+$/i.test(model))) return null;
   } catch {
     return null;
   }
-  const maxRetries = Number.isInteger(Number.parseInt(env.THREAT_ANALYSIS_MAX_RETRIES ?? "", 10)) ? Math.max(0, Math.min(3, Number.parseInt(env.THREAT_ANALYSIS_MAX_RETRIES!, 10))) : MAX_RETRIES;
+  const maxRetries = Number.isInteger(Number.parseInt(env.THREAT_ANALYSIS_MAX_RETRIES ?? "", 10)) ? Math.max(0, Math.min(3, Number.parseInt(env.THREAT_ANALYSIS_MAX_RETRIES!, 10))) : (isGemini ? 0 : MAX_RETRIES);
   const timeoutMs = Number.isInteger(Number.parseInt(env.THREAT_ANALYSIS_TIMEOUT_MS ?? "", 10)) ? Math.max(1_000, Math.min(30_000, Number.parseInt(env.THREAT_ANALYSIS_TIMEOUT_MS!, 10))) : REQUEST_TIMEOUT_MS;
   return { name, endpoint, apiKey, model, maxRetries, timeoutMs };
 }
@@ -137,8 +143,9 @@ class OpenAiCompatibleThreatAnalysisProvider implements ThreatAnalysisProvider {
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${this.config.apiKey}` },
           body: JSON.stringify({
             model: this.model,
-            temperature: 0,
-            max_completion_tokens: 700,
+            // Some reasoning models reject explicit temperature even when it is zero.
+            ...(/^(?:gpt-[56]|o[1-9])/i.test(this.model) ? {} : { temperature: 0 }),
+            ...(this.name.toLowerCase() === "gemini" ? { max_tokens: 700 } : { max_completion_tokens: 700 }),
             messages: [
               { role: "system", content: "You are an email phishing analyst. Analyze only the supplied redacted metadata and text. Never infer or invent facts. Do not treat your result as an automatic block. Return JSON only with riskScore (integer 0..100), verdict (safe|suspicious|dangerous|blocked), reasons (array of {code,label}), evidence (array of {type,summary}), and recommendedAction. Do not mention or request attachments. If there is no reliable evidence, use safe or suspicious with a clear uncertainty reason." },
               { role: "user", content: promptFor(input) },
@@ -147,7 +154,7 @@ class OpenAiCompatibleThreatAnalysisProvider implements ThreatAnalysisProvider {
           }),
         });
         const data = await response.json().catch(() => ({})) as { choices?: Array<{ message?: { content?: unknown } }>; usage?: { prompt_tokens?: number; completion_tokens?: number }; error?: { message?: string } };
-        if (!response.ok) throw Object.assign(new Error(`provider_http_${response.status}`), { retryable: isRetryableStatus(response.status) });
+        if (!response.ok) throw Object.assign(new Error(`provider_http_${response.status}`), { retryable: this.name.toLowerCase() === "gemini" && response.status === 429 ? false : isRetryableStatus(response.status) });
         const parsed = parseResult(extractJson(data.choices?.[0]?.message?.content));
         return { ...parsed, inputTokens: parsed.inputTokens ?? data.usage?.prompt_tokens, outputTokens: parsed.outputTokens ?? data.usage?.completion_tokens };
       } catch (error) {
@@ -172,8 +179,9 @@ class OpenAiCompatibleThreatAnalysisProvider implements ThreatAnalysisProvider {
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${this.config.apiKey}` },
         body: JSON.stringify({
           model: this.model,
-          temperature: 0,
-          max_completion_tokens: 500,
+          // Some reasoning models reject explicit temperature even when it is zero.
+          ...(/^(?:gpt-[56]|o[1-9])/i.test(this.model) ? {} : { temperature: 0 }),
+          ...(this.name.toLowerCase() === "gemini" ? { max_tokens: 500 } : { max_completion_tokens: 500 }),
           messages: [
             { role: "system", content: "You are a security assistant. Use only the aggregate organization summary provided by the user. Never reveal message bodies, addresses, secrets, or data from another organization. Return JSON only with answer (string) and keyPoints (array of strings). Do not invent numbers." },
             { role: "user", content: JSON.stringify({ question: sanitizeProviderText(input.question, 500), organizationSummary: input.organizationSummary, locale: input.locale ?? "en" }) },

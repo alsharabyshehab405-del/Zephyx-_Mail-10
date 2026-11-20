@@ -67,8 +67,28 @@ describe("AI phishing detection integration", () => {
     expect(response.status).toBe(200);
     expect(response.body.analysis.verdict).toBe("not_configured");
     expect(response.body.analysis.provider).toBe("none");
+    expect(response.body.analysis.riskScore).toBeNull();
     const [row] = await db.select().from(emailAiPhishingAnalysesTable).where(and(eq(emailAiPhishingAnalysesTable.emailId, emailId), eq(emailAiPhishingAnalysesTable.organizationId, orgA)));
     expect(row?.reasons[0]?.code).toBe("provider_not_configured");
+  });
+
+  it("distinguishes missing organization consent even when a provider is configured, without contacting it", async () => {
+    process.env.THREAT_ANALYSIS_PROVIDER = "approved-test-provider";
+    process.env.THREAT_ANALYSIS_API_URL = "https://provider.example.test/v1/chat/completions";
+    process.env.THREAT_ANALYSIS_API_KEY = "test-only-key";
+    const calls = vi.fn();
+    vi.stubGlobal("fetch", calls);
+    const emailId = await createEmail({ subject: "Consent required", fromEmail: "sender@example.test", bodyText: "Review this message." });
+    const response = await request(app).post(`/api/security/emails/${emailId}/ai-phishing`).set("Authorization", `Bearer ${aliceToken}`).set("X-Organization-Id", orgB).send({ locale: "en" });
+    expect(response.status).toBe(200);
+    expect(response.body.analysis.verdict).toBe("not_configured");
+    expect(response.body.analysis.riskScore).toBeNull();
+    expect(response.body.analysis.reasons[0].code).toBe("organization_consent_required");
+    expect(calls).not.toHaveBeenCalled();
+    const stored = await request(app).get(`/api/security/emails/${emailId}/ai-phishing`).set("Authorization", `Bearer ${aliceToken}`).set("X-Organization-Id", orgB);
+    expect(stored.body.analysis.riskScore).toBeNull();
+    const engine = await request(app).get(`/api/security/emails/${emailId}/security-engine`).set("Authorization", `Bearer ${aliceToken}`).set("X-Organization-Id", orgB);
+    expect(engine.body.riskScoring.aiRiskScore).toBeNull();
   });
 
   it("requires owner/admin consent to change organization AI phishing state", async () => {
@@ -125,6 +145,7 @@ describe("AI phishing detection integration", () => {
     expect(login.body.analysis.verdict).toBe("suspicious");
     expect(mismatch.body.analysis.verdict).toBe("suspicious");
     expect(clean.body.analysis.verdict).toBe("safe");
+    expect(clean.body.analysis.riskScore).toEqual(expect.any(Number));
     expect(aiOnlyBlock.body.analysis.verdict).toBe("dangerous");
     expect(aiOnlyBlock.body.analysis.verdict).not.toBe("blocked");
     expect(calls).toHaveBeenCalledTimes(5);
