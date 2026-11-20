@@ -14,6 +14,7 @@ import { getOrganizationAccess } from "../enterprise/enterprise.service.js";
 import { redactedText } from "./redaction.js";
 import { analyzeIncomingThreat, type ThreatAnalysisResult } from "./threat-protection.service.js";
 import { getThreatAnalysisProvider, threatAnalysisProviderStatus, type ThreatAnalysisProviderInput, type ThreatAnalysisProviderResult } from "./threat-analysis-provider.js";
+import { localizedSafeAction, normalizeThreatLocale } from "./ai-phishing-locale.js";
 
 const DEFAULT_RATE_PER_MINUTE = 10;
 const DEFAULT_DAILY_INPUT_TOKENS = 300_000;
@@ -100,7 +101,7 @@ function baseRiskScore(local: ThreatAnalysisResult): number {
   return Math.max(local.spamScore, spoofing, urls);
 }
 
-function finalVerdict(local: ThreatAnalysisResult, ai: ThreatAnalysisProviderResult): AiPhishingVerdict {
+function finalVerdict(local: ThreatAnalysisResult, ai: ThreatAnalysisProviderResult): Exclude<AiPhishingVerdict, "not_configured"> {
   if (local.overallRisk === "high") return "dangerous";
   if (ai.verdict === "dangerous") return "dangerous";
   if (ai.verdict === "blocked") return "dangerous";
@@ -237,7 +238,7 @@ export async function requestAiPhishingAnalysis(userId: string, emailId: string,
     ...impersonationSignals(email.fromName, email.fromEmail, null).map((signal) => ({ type: "sender", summary: signal })),
   ];
   const result = await persist(userId, emailId, organizationId, {
-    emailId, userId, organizationId, riskScore: Math.max(baseRiskScore(local), ai.riskScore), verdict: finalVerdict(local, ai), reasons: [...local.spamReasons.map((item) => ({ code: item.code, label: item.label })), ...ai.reasons].slice(0, 12), evidence: [...localEvidence, ...ai.evidence].slice(0, 12), recommendedAction: finalVerdict(local, ai) === "safe" ? "You can continue, but verify unexpected requests independently." : finalVerdict(local, ai) === "dangerous" ? "Do not open links, disclose credentials, or send payment." : "Review the sender and links using an independent trusted channel.", provider: provider.name, model: provider.model, analysisVersion: "v1",
+    emailId, userId, organizationId, riskScore: Math.max(baseRiskScore(local), ai.riskScore), verdict: finalVerdict(local, ai), reasons: [...local.spamReasons.map((item) => ({ code: item.code, label: item.label })), ...ai.reasons].slice(0, 12), evidence: [...localEvidence, ...ai.evidence].slice(0, 12), recommendedAction: localizedSafeAction(locale, finalVerdict(local, ai)), provider: provider.name, model: provider.model, analysisVersion: `v2.${normalizeThreatLocale(locale)}`,
   }, { inputTokens: ai.inputTokens, outputTokens: ai.outputTokens });
   await db.insert(auditLogsTable).values({ id: randomUUID(), userId, organizationId: organizationId === "personal" ? null : organizationId, action: "ai.phishing.analysis_completed", targetType: "email", targetId: emailId, success: true, metadata: { provider: provider.name, model: provider.model, verdict: result.verdict, riskScore: result.riskScore } });
   return result;

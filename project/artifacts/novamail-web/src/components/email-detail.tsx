@@ -34,6 +34,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useI18n } from "@/hooks/use-i18n";
 import { getIntlLocale } from "@/lib/i18n-config";
+import { localizeAiPhishingForDisplay } from "@/lib/ai-phishing-localization";
 import {
   useTrashEmail,
   useToggleEmailStar,
@@ -343,6 +344,9 @@ export function EmailDetail({ email, onReply, onReplyAll, onForward, onClose, cu
       cancelled = true;
     };
   }, [email?.id, email?.aiSummary]);
+
+  // Locale changes are presentation-only. Never refetch or re-run Gemini automatically.
+  const aiPhishingDisplay = aiPhishing ? localizeAiPhishingForDisplay(aiPhishing, locale, t) : null;
 
   const aiPhishingStatusLabel = (analysis: AiPhishingResult): string => {
     if (analysis.verdict !== "not_configured") {
@@ -1308,14 +1312,16 @@ export function EmailDetail({ email, onReply, onReplyAll, onForward, onClose, cu
                     <bdi dir="ltr" className="text-sm text-muted-foreground">{t("email.aiPhishingRiskScore")}: {aiPhishing.riskScore}/100</bdi>
                   )}
                 </div>
-                <p className="mt-2 text-sm">{aiPhishing.verdict === "not_configured" ? aiPhishingStatusLabel(aiPhishing) : (aiPhishing.reasons[0]?.label || t("email.aiPhishingNotConfigured"))}</p>
-                <p className="mt-1 text-sm text-muted-foreground">{aiPhishing.recommendedAction}</p>
+                {aiPhishingDisplay?.legacyView && <p className="mt-2 text-xs text-muted-foreground" data-testid="ai-phishing-legacy-notice">{t("email.aiPhishingLegacyNotice")}</p>}
+                <p className="mt-2 text-sm">{aiPhishing.verdict === "not_configured" ? aiPhishingStatusLabel(aiPhishing) : (aiPhishingDisplay?.reasons[0] || t("email.aiPhishingNoDetails"))}</p>
+                {aiPhishing.verdict !== "not_configured" && <p className="mt-1 text-sm text-muted-foreground">{aiPhishingDisplay?.recommendedAction}</p>}
                 <details className="mt-3 rounded border p-2">
                   <summary className="cursor-pointer text-sm font-medium">{t("email.aiPhishingTechnicalDetails")}</summary>
                   <div className="mt-2 space-y-2 text-xs text-muted-foreground">
                     <p><bdi dir="ltr">{t("email.aiPhishingProvider")}: {aiPhishing.provider}{aiPhishing.model ? ` / ${aiPhishing.model}` : ""}</bdi></p>
-                    {aiPhishing.reasons.length > 0 && <div><p className="font-medium">{t("email.aiPhishingReasons")}</p><ul className="list-disc ps-5">{aiPhishing.reasons.map((reason) => <li key={`${reason.code}-${reason.label}`}>{reason.label}</li>)}</ul></div>}
-                    {aiPhishing.evidence.length > 0 && <div><p className="font-medium">{t("email.aiPhishingEvidence")}</p><ul className="list-disc ps-5">{aiPhishing.evidence.map((evidence) => <li key={`${evidence.type}-${evidence.summary}`}>{evidence.summary}</li>)}</ul></div>}
+                    {aiPhishingDisplay && aiPhishingDisplay.reasons.length > 0 && <div><p className="font-medium">{t("email.aiPhishingReasons")}</p><ul className="list-disc ps-5">{aiPhishingDisplay.reasons.map((reason, index) => <li key={index}>{reason}</li>)}</ul></div>}
+                    {aiPhishingDisplay && aiPhishingDisplay.evidence.length > 0 && <div><p className="font-medium">{t("email.aiPhishingEvidence")}</p><ul className="list-disc ps-5">{aiPhishingDisplay.evidence.map((evidence, index) => <li key={index}>{evidence}</li>)}</ul></div>}
+                    {aiPhishingDisplay?.legacyView && <details className="mt-2 rounded border p-2"><summary className="cursor-pointer">{t("email.aiPhishingOriginalDetails")}</summary><div className="mt-2 space-y-2" dir="auto"><div>{t("email.aiPhishingReasons")}: {aiPhishingDisplay.originalReasons.map((reason, index) => <p key={index}><bdi dir="auto">{reason}</bdi></p>)}</div><div>{t("email.aiPhishingEvidence")}: {aiPhishingDisplay.originalEvidence.map((evidence, index) => <p key={index}><bdi dir="auto">{evidence}</bdi></p>)}</div><p><bdi dir="auto">{aiPhishingDisplay.originalAction}</bdi></p></div></details>}
                     <p><bdi dir="ltr">{new Intl.DateTimeFormat(getIntlLocale(locale), { dateStyle: "medium", timeStyle: "short" }).format(new Date(aiPhishing.analyzedAt))}</bdi></p>
                   </div>
                 </details>
