@@ -37,6 +37,7 @@ MaxScanSize 50M
 MaxFileSize 50M
 MaxRecursion 16
 MaxFiles 100
+AlertExceedsMax yes
 ScanPE yes
 ScanELF yes
 ScanOLE2 yes
@@ -61,10 +62,21 @@ clamd --config-file="$CLAMD_CONF" --foreground=yes &
 CLAMD_PID=$!
 
 cleanup() {
-  kill "$CLAMD_PID" 2>/dev/null || true
-  wait "$CLAMD_PID" 2>/dev/null || true
+  trap - EXIT INT TERM
+  for pid in "${APP_PID:-}" "${FRESHCLAM_PID:-}" "${CLAMD_PID:-}"; do
+    if [[ -n "$pid" ]]; then
+      kill "$pid" 2>/dev/null || true
+    fi
+  done
+  for pid in "${APP_PID:-}" "${FRESHCLAM_PID:-}" "${CLAMD_PID:-}"; do
+    if [[ -n "$pid" ]]; then
+      wait "$pid" 2>/dev/null || true
+    fi
+  done
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
 
 READY=0
 
@@ -93,4 +105,18 @@ export CLAMAV_PORT
 
 echo "ClamAV is ready on ${CLAMAV_HOST}:${CLAMAV_PORT}"
 
-exec pnpm --filter @workspace/api-server run start
+# Reload ClamAV definitions after updates.
+printf 'NotifyClamd %s\n' "$CLAMD_CONF" >> "$FRESHCLAM_CONF"
+
+freshclam --config-file="$FRESHCLAM_CONF" --daemon --foreground &
+FRESHCLAM_PID=$!
+
+sleep 2
+if ! kill -0 "$FRESHCLAM_PID" 2>/dev/null; then
+  echo "ERROR: FreshClam updater failed to start" >&2
+  exit 1
+fi
+
+pnpm --filter @workspace/api-server run start &
+APP_PID=$!
+wait "$APP_PID"

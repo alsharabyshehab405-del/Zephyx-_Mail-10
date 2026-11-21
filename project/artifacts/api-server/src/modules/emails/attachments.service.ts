@@ -1,3 +1,4 @@
+import { isStoredAttachmentIntact } from "../../lib/attachment-integrity.js";
 import { createHash, randomUUID } from "node:crypto";
 import { and, asc, eq, gt, lt, sql } from "drizzle-orm";
 import {
@@ -337,6 +338,35 @@ export async function normalizeAttachmentsForUser(
   return normalized;
 }
 
+
+async function readVerifiedStoredAttachment(record: {
+  id: string;
+  storageKey: string;
+  size: number;
+  checksumSha256: string | null;
+  scanStatus: string;
+}): Promise<Buffer> {
+  if (record.scanStatus !== "clean") {
+    throw attachmentError("Attachment is not verified clean", 422);
+  }
+
+  const contents = await readAttachmentObject(record.storageKey);
+
+  if (!isStoredAttachmentIntact(
+    contents,
+    record.size,
+    record.checksumSha256
+  )) {
+    logger.warn(
+      { attachmentId: record.id },
+      "Attachment integrity check failed"
+    );
+    throw attachmentError("Attachment integrity check failed", 422);
+  }
+
+  return contents;
+}
+
 export async function getAttachmentForUser(
   userId: string,
   attachmentId: string,
@@ -359,18 +389,7 @@ export async function getAttachmentForUser(
   if (record.scanStatus !== "clean") {
     throw attachmentError("Attachment is unavailable until malware scanning returns a clean verdict", 422);
   }
-  const contents = await readAttachmentObject(record.storageKey);
-
-  if (contents.length !== record.size) {
-    logger.warn(
-      {
-        attachmentId: record.id,
-        expectedSize: record.size,
-        actualSize: contents.length,
-      },
-      "Attachment size differs from stored metadata",
-    );
-  }
+  const contents = await readVerifiedStoredAttachment(record);
 
   return { record, contents };
 }
@@ -398,7 +417,7 @@ export async function toOutboundAttachments(
 
     outbound.push({
       filename: record.filename,
-      content: await readAttachmentObject(record.storageKey),
+      content: await readVerifiedStoredAttachment(record),
       contentType: record.mimeType,
     });
   }

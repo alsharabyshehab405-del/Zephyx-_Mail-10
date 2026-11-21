@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import dns from "node:dns/promises";
 import { readFile } from "node:fs/promises";
 import { db, organizationApiKeysTable, organizationMembersTable, organizationWebhooksTable, organizationsTable, securityIncidentsTable, usersTable } from "@workspace/db";
 import { and, eq } from "drizzle-orm";
@@ -57,7 +58,19 @@ describe("enterprise security foundation contracts", () => {
       const apiKey = await createApiKey(ownerId, organizationId, "CI read-only");
       expect(apiKey.secret).toMatch(/^zpx_/);
       expect((await listAuditLogs(ownerId, organizationId)).length).toBeGreaterThan(0);
-      const webhook = await createWebhook(ownerId, organizationId, { url: "https://example.test/security", events: ["security.incident.created"] });
+      const webhook = await (async () => {
+        const lookupSpy = vi.spyOn(dns, "lookup").mockResolvedValue(
+          [{ address: "93.184.216.34", family: 4 }] as never
+        );
+        try {
+          return await createWebhook(ownerId, organizationId, {
+            url: "https://example.test/security",
+            events: ["security.incident.created"]
+          });
+        } finally {
+          lookupSpy.mockRestore();
+        }
+      })();
       expect(webhook.secret).toMatch(/^whsec_/);
       await expect(getSecuritySummary(outsiderId, organizationId)).rejects.toMatchObject({ statusCode: 404 });
     } finally {
