@@ -13,4 +13,4 @@ externalPort = 80
 [deployment]
 deploymentTarget = "cloudrun"
 build = "cd project && pnpm install --frozen-lockfile --prod=false && BASE_PATH=/ pnpm run build"
-run = "cd project && NODE_ENV=production PORT=5173 pnpm --dir artifacts/api-server run start"
+run = "cd project && NODE_ENV=production PORT=5173 bash ./scripts/start-production.sh"
