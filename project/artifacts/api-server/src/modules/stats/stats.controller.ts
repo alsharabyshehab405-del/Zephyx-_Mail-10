@@ -1,7 +1,7 @@
 import type { Router } from "express";
 import { Router as createRouter } from "express";
 import { requireAuth, type AuthenticatedRequest } from "../../middlewares/auth.js";
-import { eq, and, count } from "drizzle-orm";
+import { eq, and, count, isNull } from "drizzle-orm";
 import { db } from "@workspace/db";
 import { emailsTable, foldersTable } from "@workspace/db";
 import type { Request } from "express";
@@ -13,6 +13,15 @@ export function statsRouter(): Router {
   router.get("/inbox", requireAuth, async (req: Request, res) => {
     const user = (req as AuthenticatedRequest).user;
     const userId = user.sub;
+
+    const accountId = req.get("X-Mailbox-Id");
+    const owner = eq(emailsTable.userId, userId);
+    const mailbox = !accountId || accountId === "all" ? owner : and(
+      owner,
+      accountId === "local" ? isNull(emailsTable.accountId) : eq(emailsTable.accountId, accountId),
+    );
+    res.vary("X-Mailbox-Id");
+    res.set("Cache-Control", "private, no-store");
 
     try {
       const [
@@ -30,7 +39,7 @@ export function statsRouter(): Router {
           .from(emailsTable)
           .where(
             and(
-              eq(emailsTable.userId, userId),
+              mailbox,
               eq(emailsTable.folder, "inbox"),
               eq(emailsTable.isRead, false),
             ),
@@ -38,27 +47,27 @@ export function statsRouter(): Router {
         db
           .select({ totalInbox: count() })
           .from(emailsTable)
-          .where(and(eq(emailsTable.userId, userId), eq(emailsTable.folder, "inbox"))),
+          .where(and(mailbox, eq(emailsTable.folder, "inbox"))),
         db
           .select({ starredCount: count() })
           .from(emailsTable)
-          .where(and(eq(emailsTable.userId, userId), eq(emailsTable.isStarred, true))),
+          .where(and(mailbox, eq(emailsTable.isStarred, true))),
         db
           .select({ draftsCount: count() })
           .from(emailsTable)
-          .where(and(eq(emailsTable.userId, userId), eq(emailsTable.folder, "drafts"))),
+          .where(and(mailbox, eq(emailsTable.folder, "drafts"))),
         db
           .select({ sentCount: count() })
           .from(emailsTable)
-          .where(and(eq(emailsTable.userId, userId), eq(emailsTable.folder, "sent"))),
+          .where(and(mailbox, eq(emailsTable.folder, "sent"))),
         db
           .select({ trashCount: count() })
           .from(emailsTable)
-          .where(and(eq(emailsTable.userId, userId), eq(emailsTable.folder, "trash"))),
+          .where(and(mailbox, eq(emailsTable.folder, "trash"))),
         db
           .select({ spamCount: count() })
           .from(emailsTable)
-          .where(and(eq(emailsTable.userId, userId), eq(emailsTable.folder, "spam"))),
+          .where(and(mailbox, eq(emailsTable.folder, "spam"))),
         db.select().from(foldersTable).where(eq(foldersTable.userId, userId)),
       ]);
 
@@ -68,14 +77,14 @@ export function statsRouter(): Router {
             .select({ cnt: count() })
             .from(emailsTable)
             .where(
-              and(eq(emailsTable.userId, userId), eq(emailsTable.customFolderId, f.id)),
+              and(mailbox, eq(emailsTable.customFolderId, f.id)),
             );
           const [{ unread }] = await db
             .select({ unread: count() })
             .from(emailsTable)
             .where(
               and(
-                eq(emailsTable.userId, userId),
+                mailbox,
                 eq(emailsTable.customFolderId, f.id),
                 eq(emailsTable.isRead, false),
               ),

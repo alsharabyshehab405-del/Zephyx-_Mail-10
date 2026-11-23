@@ -21,7 +21,8 @@ import {
   Folder as FolderIcon,
   ShoppingBag,
 } from "lucide-react";
-import { useGetInboxStats, useListFolders } from "@workspace/api-client-react";
+import { useMailboxSelection } from "@/hooks/use-mailbox-selection";
+import { getGetInboxStatsQueryKey, useGetInboxStats, useListFolders } from "@workspace/api-client-react";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/hooks/use-i18n";
 import { UserMenu } from "./user-menu";
@@ -45,8 +46,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const { t } = useI18n();
   const [location, setLocation] = useLocation();
-  const { data: stats } = useGetInboxStats();
-  const { accessToken } = useAuth();
+  const [accountId] = useMailboxSelection();
+  const { user, accessToken } = useAuth();
+  const { data: stats } = useGetInboxStats({
+    query: { queryKey: [...getGetInboxStatsQueryKey(), user?.id, accountId], enabled: Boolean(user) },
+    request: { headers: { "X-Mailbox-Id": accountId } },
+  });
   const { data: foldersData } = useListFolders();
   const compose = onOpenCompose ?? onCompose ?? (() => undefined);
 
