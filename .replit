@@ -14,3 +14,6 @@ externalPort = 80
 deploymentTarget = "cloudrun"
 build = "cd project && pnpm install --frozen-lockfile --prod=false && BASE_PATH=/ pnpm run build"
 run = "cd project && NODE_ENV=production PORT=5173 bash ./scripts/start-production.sh"
+
+[objectStorage]
+defaultBucketID = "replit-objstore-5135eb67-6bb7-4c9d-b05f-cbfd2e9691df"
