@@ -74,7 +74,7 @@ export function validateProductionSecrets(env: NodeJS.ProcessEnv = process.env):
   if (enableNotifications) requireSecret(env, "NOTIFICATION_TOKEN_ENCRYPTION_KEY", failures);
   requireSecret(env, "WEBHOOK_ENCRYPTION_KEY", failures);
   if (env.WEBHOOK_ENCRYPTION_KEY && !/^(?:[0-9a-f]{64}|[A-Za-z0-9+/]{43}={0,2})$/i.test(env.WEBHOOK_ENCRYPTION_KEY.trim())) failures.push("WEBHOOK_ENCRYPTION_KEY must be a 32-byte hex or base64 key");
-  if (enable2fa && !/^[0-9a-f]{32,}$/i.test(env.TWO_FACTOR_ENCRYPTION_KEY?.trim() ?? "")) failures.push("TWO_FACTOR_ENCRYPTION_KEY must be a hex key");
+  if (enable2fa && !/^(?:[0-9a-fA-F]{64}|[A-Za-z0-9+/_-]{43}=?)$/.test(env.TWO_FACTOR_ENCRYPTION_KEY?.trim() ?? "")) failures.push("TWO_FACTOR_ENCRYPTION_KEY must encode 32 bytes (hex or base64)");
   if (enableGmail && (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_REDIRECT_URI)) failures.push("Gmail OAuth settings are required when ENABLE_GMAIL is enabled");
   if (enableNotifications && !/^[0-9a-f]{64,}$/i.test(env.NOTIFICATION_TOKEN_ENCRYPTION_KEY?.trim() ?? "")) failures.push("NOTIFICATION_TOKEN_ENCRYPTION_KEY must be a hex key");
   if (fcm) {

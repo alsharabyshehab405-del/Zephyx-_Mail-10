@@ -24,7 +24,7 @@ function getEncryptionKey(): Buffer {
   const raw = process.env["TWO_FACTOR_ENCRYPTION_KEY"]?.trim();
   if (!raw) throw apiError("Two-factor encryption key is not configured", 500);
 
-  const key = Buffer.from(raw, "base64");
+  const key = Buffer.from(raw, /^[0-9a-f]{64}$/i.test(raw) ? "hex" : "base64");
   if (key.length !== 32) {
     throw apiError("Two-factor encryption key must decode to exactly 32 bytes", 500);
   }
