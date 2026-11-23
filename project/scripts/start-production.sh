@@ -95,6 +95,8 @@ for _ in $(seq 1 90); do
 done
 
 if [[ "$READY" != "1" ]]; then
+  tail -n 25 "$CLAMAV_LOG_DIR/clamd.log" >&2 || true
+  clamdscan --config-file="$CLAMD_CONF" --ping 1 2 >&2 || true
   echo "ERROR: ClamAV daemon did not become ready" >&2
   exit 1
 fi
