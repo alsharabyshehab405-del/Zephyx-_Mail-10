@@ -223,14 +223,14 @@ async function createClient(): Promise<AppStorageClient> {
   }
 
   try {
-    const client = new ReplitStorageClient() as unknown as AppStorageClient;
     const bucketId =
       process.env["REPLIT_OBJECT_STORAGE_BUCKET_ID"]?.trim() ||
-      process.env["APP_STORAGE_BUCKET_ID"]?.trim() ||
-      undefined;
+      process.env["APP_STORAGE_BUCKET_ID"]?.trim();
 
-    await client.init(bucketId);
-    return client;
+    if (!bucketId) {
+      throw new Error("Replit App Storage bucket ID is missing");
+    }
+    return new ReplitStorageClient({ bucketId }) as unknown as AppStorageClient;
   } catch (error) {
     logger.error(
       {
