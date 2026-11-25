@@ -1,0 +1,872 @@
+diff --git a/artifacts/novamail-web/public/sw.js b/artifacts/novamail-web/public/sw.js
+index 458cc07..1e83278 100644
+--- a/artifacts/novamail-web/public/sw.js
++++ b/artifacts/novamail-web/public/sw.js
+@@ -53,7 +53,7 @@ self.addEventListener("fetch", (event) => {
+ function safeNotificationPayload(raw) {
+   const payload = raw && typeof raw === "object" ? raw : {};
+   const emailId = typeof payload.emailId === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(payload.emailId) ? payload.emailId : null;
+-  const route = emailId ? `/inbox/${encodeURIComponent(emailId)}` : "/inbox";
++  const route = "/folder/inbox";
+   return {
+     title: typeof payload.title === "string" ? payload.title.slice(0, 120) : "Zephyx Mail",
+     body: typeof payload.summary === "string" ? payload.summary.slice(0, 180) : "You have a new mail update",
+@@ -63,13 +63,38 @@ function safeNotificationPayload(raw) {
+ }
+ 
+ self.addEventListener("push", (event) => {
+-  const raw = event.data ? event.data.json() : {};
+-  const payload = safeNotificationPayload(raw);
+-  event.waitUntil(self.registration.showNotification(payload.title, {
+-    body: payload.body,
+-    data: { route: payload.route, emailId: payload.emailId },
+-    tag: payload.emailId ? `email-${payload.emailId}` : "mail-update",
+-  }));
++  let raw = {};
++  try { raw = event.data?.json() ?? {}; } catch { /* Show a generic update. */ }
++  const data = raw?.data ?? raw;
++  event.waitUntil((async () => {
++    const payload = safeNotificationPayload(data);
++    const account = data.account || "local";
++    if (data.userId && payload.emailId) {
++      const cache = await caches.open("mail-alert-options-v1");
++      async function rule(...parts) {
++        const key = "/_mail_alert_rules/" + [data.userId, ...parts].map(encodeURIComponent).join("/");
++        return (await cache.match(key))?.text();
++      }
++      const [mode, mute, quiet] = await Promise.all([
++        rule("account", account), rule("thread", account, data.thread || payload.emailId), rule("quiet")
++      ]);
++      const [start, end] = (quiet || "").split("/");
++      const now = new Date().toTimeString().slice(0, 5);
++      if (mode === "off" || (mode === "important" && data.important !== "true") || mute === "on" ||
++          (start && end && (start < end ? now >= start && now < end : now >= start || now < end))) return;
++    }
++    const arabic = self.navigator.language.startsWith("ar");
++    const actions = payload.emailId ? [
++      { action: "reply", title: arabic ? "رد" : "Reply" },
++      { action: "archive", title: arabic ? "أرشفة" : "Archive" },
++      { action: "read", title: arabic ? "تحديد كمقروء" : "Mark read" },
++    ].slice(0, self.Notification?.maxActions ?? 2) : [];
++    await self.registration.showNotification(payload.title, {
++      body: [data.accountLabel, payload.body].filter(Boolean).join(" · "),
++      data: { emailId: payload.emailId, account, owner: data.userId },
++      tag: payload.emailId ? "email-" + payload.emailId : "mail-update", actions
++    });
++  })());
+ });
+ 
+ self.addEventListener("message", (event) => {
+@@ -91,9 +116,26 @@ self.addEventListener("message", (event) => {
+ 
+ self.addEventListener("notificationclick", (event) => {
+   event.notification.close();
+-  const route = typeof event.notification.data?.route === "string" && event.notification.data.route.startsWith("/") ? event.notification.data.route : "/inbox";
+-  event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+-    const client = clients.find((candidate) => "focus" in candidate);
+-    return client ? client.navigate(route).then(() => client.focus()) : self.clients.openWindow(route);
+-  }));
++  const { emailId, account, owner } = event.notification.data ?? {};
++  const url = new URL("/folder/inbox", self.location.origin);
++  if (emailId && /^[A-Za-z0-9_-]{1,128}$/.test(emailId)) {
++    url.searchParams.set("email", emailId);
++    url.searchParams.set("pushAction", event.action || "open");
++    if (account) url.searchParams.set("mailbox", account);
++    if (owner) url.searchParams.set("owner", owner);
++  }
++  event.waitUntil((async () => {
++    if (owner && emailId && ["reply", "archive", "read"].includes(event.action)) {
++      const receipt = crypto.randomUUID();
++      const cache = await caches.open("mail-alert-clicks-v1");
++      for (const request of await cache.keys()) {
++        const cached = await cache.match(request);
++        if (!cached || Number(cached.headers.get("Expires-At")) < Date.now()) await cache.delete(request);
++      }
++      await cache.put("/_alert_click/" + receipt, new Response(JSON.stringify({ owner, emailId, action: event.action }),
++        { headers: { "Expires-At": String(Date.now() + 120000) } }));
++      url.searchParams.set("receipt", receipt);
++    }
++    await self.clients.openWindow(url.href);
++  })());
+ });
+diff --git a/artifacts/novamail-web/src/locales/ar/pushSettings.json b/artifacts/novamail-web/src/locales/ar/pushSettings.json
+new file mode 100644
+index 0000000..e436aec
+--- /dev/null
++++ b/artifacts/novamail-web/src/locales/ar/pushSettings.json
+@@ -0,0 +1,36 @@
++{
++  "title": "إشعارات البريد",
++  "device": "هذا الجهاز",
++  "default": "لم يُمنح الإذن بعد. اضغط تفعيل واختر السماح.",
++  "granted": "المتصفح يسمح بعرض الإشعارات.",
++  "denied": "الإشعارات محظورة. افتح أذونات الموقع في المتصفح واسمح بالإشعارات.",
++  "unsupported": "الإشعارات غير متاحة في هذا المتصفح أو الاتصال.",
++  "enable": "تفعيل إشعارات الجهاز",
++  "refresh": "تحديث تسجيل الجهاز",
++  "test": "اختبار العرض على الجهاز",
++  "account": "تفضيلات الحساب",
++  "pushEnabled": "استلام إشعارات البريد",
++  "showPreview": "إظهار معاينة الرسالة في الإشعار",
++  "retry": "تعذر تحميل الإعدادات. إعادة المحاولة",
++  "loading": "جارٍ تحميل الإعدادات…",
++  "login": "سجّل الدخول لتفعيل الإشعارات.",
++  "registered": "تم تسجيل الجهاز لدى الخادم.",
++  "registerError": "تعذر تسجيل الجهاز. تحقق من الاتصال وإعدادات Firebase ثم أعد المحاولة.",
++  "saved": "حُفظت تفضيلات الحساب.",
++  "saveError": "تعذر حفظ التفضيلات. أعد المحاولة.",
++  "example": "هذا إشعار تجريبي محلي من Zephyx Mail.",
++  "tested": "أُرسل اختبار العرض المحلي إلى نظام الجهاز.",
++  "testError": "تعذر عرض إشعار الاختبار على الجهاز.",
++  "deviceRules": "خيارات الصناديق على هذا الجهاز",
++  "all": "الكل",
++  "important": "المهم فقط",
++  "off": "إيقاف",
++  "quiet": "ساعات الهدوء بتوقيت الجهاز",
++  "from": "من",
++  "until": "إلى",
++  "saveQuiet": "حفظ الفترة",
++  "reply": "رد",
++  "archive": "أرشفة",
++  "read": "تحديد كمقروء",
++  "muteThread": "كتم المحادثة على هذا الجهاز"
++}
+diff --git a/artifacts/novamail-web/src/locales/en/pushSettings.json b/artifacts/novamail-web/src/locales/en/pushSettings.json
+new file mode 100644
+index 0000000..ed87a0d
+--- /dev/null
++++ b/artifacts/novamail-web/src/locales/en/pushSettings.json
+@@ -0,0 +1,36 @@
++{
++  "title": "Mail notifications",
++  "device": "This device",
++  "default": "Permission is pending. Select Enable and allow notifications.",
++  "granted": "Your browser allows notifications.",
++  "denied": "Notifications are blocked. Allow them in the browser’s site permissions.",
++  "unsupported": "Notifications are unavailable in this browser or connection.",
++  "enable": "Enable device notifications",
++  "refresh": "Refresh device registration",
++  "test": "Test local display",
++  "account": "Account preferences",
++  "pushEnabled": "Receive push notifications",
++  "showPreview": "Show message previews in notifications",
++  "retry": "Settings could not load. Retry",
++  "loading": "Loading settings…",
++  "login": "Sign in to register this device.",
++  "registered": "Device registered with the server.",
++  "registerError": "Device registration failed. Check the connection and Firebase configuration, then retry.",
++  "saved": "Account preferences saved.",
++  "saveError": "Could not save settings. Try again.",
++  "example": "This is a local Zephyx Mail test notification.",
++  "tested": "Local display test submitted to your device.",
++  "testError": "Could not display the local test notification.",
++  "deviceRules": "Mailbox settings on this device",
++  "all": "All mail",
++  "important": "Important only",
++  "off": "Off",
++  "quiet": "Quiet hours in device time",
++  "from": "From",
++  "until": "Until",
++  "saveQuiet": "Save hours",
++  "reply": "Reply",
++  "archive": "Archive",
++  "read": "Mark read",
++  "muteThread": "Mute this conversation on this device"
++}
+diff --git a/artifacts/novamail-web/src/pages/desktop-notifications.tsx b/artifacts/novamail-web/src/pages/desktop-notifications.tsx
+index ffee52d..8742251 100644
+--- a/artifacts/novamail-web/src/pages/desktop-notifications.tsx
++++ b/artifacts/novamail-web/src/pages/desktop-notifications.tsx
+@@ -1,176 +1,106 @@
+-import { useState } from "react";
+-import { Bell, BellOff, CheckCircle2, ShieldCheck } from "lucide-react";
++import { MailAlertOptions } from "@/components/mail-alert-options";
++import { useEffect, useState } from "react";
+ import { useI18n } from "@/hooks/use-i18n";
++import { accessToken, featureRequest } from "@/lib/feature-api";
+ import { registerFirebaseWebPush } from "@/lib/firebase-messaging";
+ 
++type Preferences = { pushEnabled: boolean; showPreview: boolean };
++const path = "/notifications/preferences";
++function browserPermission() {
++  return window.isSecureContext && "serviceWorker" in navigator && "Notification" in window
++    ? Notification.permission : "unsupported";
++}
++
+ export default function DesktopNotifications() {
+   const { t } = useI18n();
+-  const [loading, setLoading] = useState(false);
+-  const [status, setStatus] = useState<"idle" | "success" | "denied" | "error">("idle");
+-  const [message, setMessage] = useState("");
+-
+-  const enableNotifications = async () => {
+-    setLoading(true);
+-    setStatus("idle");
+-    setMessage("");
+-
++  const label = (key: string) => t("pushSettings." + key);
++  const [permission, setPermission] = useState(browserPermission);
++  const [prefs, setPrefs] = useState<Preferences | null>(null);
++  const [busy, setBusy] = useState(false);
++  const [notice, setNotice] = useState("");
++  const [registered, setRegistered] = useState(false);
++  const [attempt, setAttempt] = useState(0);
++  const [loadFailed, setLoadFailed] = useState(false);
++
++  useEffect(() => {
++    const refresh = () => setPermission(browserPermission());
++    window.addEventListener("focus", refresh);
++    return () => window.removeEventListener("focus", refresh);
++  }, []);
++
++  useEffect(() => {
++    const controller = new AbortController();
++    setLoadFailed(false);
++    featureRequest<Preferences>(path, { signal: controller.signal })
++      .then(result => { if (!controller.signal.aborted) setPrefs(result); })
++      .catch(() => { if (!controller.signal.aborted) setLoadFailed(true); });
++    return () => controller.abort();
++  }, [attempt]);
++
++  async function enable() {
++    const token = accessToken();
++    if (!token) { setNotice("login"); return; }
++    setBusy(true);
++    setRegistered(false);
+     try {
+-      const token = localStorage.getItem("novamail-access");
+-
+-      if (!token) {
+-        throw new Error("Authentication is required to enable notifications.");
+-      }
+-
+-      if (!("Notification" in window)) {
+-        throw new Error("Browser notifications are not supported.");
+-      }
+-
+-      if (Notification.permission === "denied") {
+-        setStatus("denied");
+-        setMessage("Notification permission is blocked in the browser.");
+-        return;
+-      }
+-
+       const result = await registerFirebaseWebPush(token);
+-
+-      if (result?.permission === "denied") {
+-        setStatus("denied");
+-        setMessage("Notification permission was denied.");
+-        return;
+-      }
+-
+-      setStatus("success");
+-      setMessage("Desktop notifications are enabled successfully.");
+-    } catch (error) {
+-      const text =
+-        error instanceof Error
+-          ? error.message
+-          : String(error);
+-
+-      console.error("Failed to enable desktop notifications:", error);
+-      setStatus("error");
+-      setMessage(text);
++      setRegistered(result.status === "registered");
++      setNotice(result.status === "registered" ? "registered" : result.permission);
++    } catch {
++      setNotice("registerError");
+     } finally {
+-      setLoading(false);
++      setPermission(browserPermission());
++      setBusy(false);
+     }
+-  };
+-
+-  const permission =
+-    typeof window !== "undefined" && "Notification" in window
+-      ? Notification.permission
+-      : "unsupported";
+-
+-  return (
+-    <div className="min-h-screen bg-slate-950 text-slate-100">
+-      <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:px-8">
+-        <div className="mb-8">
+-          <div className="mb-3 flex items-center gap-3">
+-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-500/15 text-indigo-400">
+-              <Bell className="h-6 w-6" />
+-            </div>
++  }
+ 
+-            <div>
+-              <h1 className="text-2xl font-semibold">
+-                {t("navigation.desktopNotifications", {
+-                  defaultValue: "Desktop notifications",
+-                })}
+-              </h1>
+-
+-              <p className="mt-1 text-sm text-slate-400">
+-                Get notified about new mail and important account activity.
+-              </p>
+-            </div>
+-          </div>
+-        </div>
+-
+-        <div className="grid gap-5 md:grid-cols-2">
+-          <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 shadow-xl">
+-            <div className="mb-5 flex items-center gap-3">
+-              <ShieldCheck className="h-5 w-5 text-emerald-400" />
+-              <h2 className="font-semibold">Notification status</h2>
+-            </div>
+-
+-            <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
+-              <div className="flex items-center justify-between gap-4">
+-                <span className="text-sm text-slate-400">
+-                  Browser permission
+-                </span>
+-
+-                <span
+-                  className={
+-                    permission === "granted"
+-                      ? "rounded-full bg-emerald-500/10 px-3 py-1 text-xs text-emerald-400"
+-                      : permission === "denied"
+-                        ? "rounded-full bg-red-500/10 px-3 py-1 text-xs text-red-400"
+-                        : "rounded-full bg-slate-800 px-3 py-1 text-xs text-slate-300"
+-                  }
+-                >
+-                  {permission}
+-                </span>
+-              </div>
+-            </div>
+-
+-            <button
+-              type="button"
+-              onClick={enableNotifications}
+-              disabled={loading}
+-              className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 text-sm font-medium text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-60"
+-            >
+-              {loading ? (
+-                "Enabling..."
+-              ) : permission === "granted" ? (
+-                <>
+-                  <Bell className="h-4 w-4" />
+-                  Enable / refresh notifications
+-                </>
+-              ) : (
+-                <>
+-                  <Bell className="h-4 w-4" />
+-                  Enable desktop notifications
+-                </>
+-              )}
+-            </button>
+-
+-            {message && (
+-              <div
+-                className={`mt-4 rounded-xl border p-3 text-sm ${
+-                  status === "success"
+-                    ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-300"
+-                    : status === "denied"
+-                      ? "border-red-500/20 bg-red-500/10 text-red-300"
+-                      : "border-amber-500/20 bg-amber-500/10 text-amber-300"
+-                }`}
+-              >
+-                {message}
+-              </div>
+-            )}
+-          </section>
+-
+-          <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 shadow-xl">
+-            <div className="mb-5 flex items-center gap-3">
+-              <BellOff className="h-5 w-5 text-slate-400" />
+-              <h2 className="font-semibold">What you can receive</h2>
+-            </div>
+-
+-            <div className="space-y-4 text-sm text-slate-400">
+-              <div className="flex gap-3">
+-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-indigo-400" />
+-                <span>New incoming email notifications.</span>
+-              </div>
+-
+-              <div className="flex gap-3">
+-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-indigo-400" />
+-                <span>Important account and security notifications.</span>
+-              </div>
+-
+-              <div className="flex gap-3">
+-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-indigo-400" />
+-                <span>Push notifications while Zephyx Mail is not active.</span>
+-              </div>
+-            </div>
+-          </section>
+-        </div>
++  async function toggle(key: keyof Preferences) {
++    if (!prefs) return;
++    setBusy(true);
++    try {
++      const updated = await featureRequest<Preferences>(path, {
++        method: "PATCH", body: JSON.stringify({ [key]: !prefs[key] }),
++      });
++      setPrefs(updated);
++      setNotice("saved");
++    } catch { setNotice("saveError"); }
++    finally { setBusy(false); }
++  }
++
++  async function testDisplay() {
++    setBusy(true);
++    try {
++      const worker = await navigator.serviceWorker.getRegistration();
++      if (!worker?.active) throw new Error("Inactive worker");
++      await worker.showNotification("Zephyx Mail", { body: label("example"), tag: "zephyx-local-test" });
++      setNotice("tested");
++    } catch { setNotice("testError"); }
++    finally { setBusy(false); }
++  }
++
++  const button = "rounded-lg bg-indigo-600 px-4 py-2 text-white disabled:opacity-50";
++  return <main className="mx-auto max-w-xl space-y-5 p-4">
++    <h1 className="text-2xl font-semibold">{label("title")}</h1>
++    <section className="space-y-4 rounded-xl border p-4">
++      <h2 className="font-semibold">{label("device")}</h2>
++      <p>{label(permission)}</p>
++      <div className="flex flex-wrap gap-2">
++        <button className={button} disabled={busy || permission === "unsupported" || permission === "denied"} onClick={enable}>
++          {label(registered ? "refresh" : "enable")}
++        </button>
++        <button className={button} disabled={busy || permission !== "granted"} onClick={testDisplay}>{label("test")}</button>
+       </div>
+-    </div>
+-  );
++    </section>
++    <section className="space-y-4 rounded-xl border p-4">
++      <h2 className="font-semibold">{label("account")}</h2>
++      {prefs ? (["pushEnabled", "showPreview"] as const).map(key =>
++        <label key={key} className="flex items-center gap-3">
++          <input type="checkbox" checked={prefs[key]} disabled={busy} onChange={() => toggle(key)} />
++          {label(key)}
++        </label>
++      ) : loadFailed ? <button className={button} onClick={() => setAttempt(a => a + 1)}>{label("retry")}</button> : <p>{label("loading")}</p>}
++    </section>
++    <MailAlertOptions />
++    <p role="status" aria-live="polite">{notice && label(notice)}</p>
++  </main>;
+ }
+diff --git a/artifacts/api-server/src/lib/external-adapters.ts b/artifacts/api-server/src/lib/external-adapters.ts
+index 0d1aa0b..d929ffc 100644
+--- a/artifacts/api-server/src/lib/external-adapters.ts
++++ b/artifacts/api-server/src/lib/external-adapters.ts
+@@ -24,7 +24,7 @@ export class FakeAntivirusScanner implements AntivirusScanner {
+ 
+ export { ClamAvInstreamScanner } from "./clamav-instream.js";
+ 
+-export type PushMessage = { token: string; title: string; body: string; data?: Record<string, string> };
++export type PushMessage = { dataOnly?: boolean; token: string; title: string; body: string; data?: Record<string, string> };
+ export interface PushDeliveryAdapter { deliver(message: PushMessage, signal?: AbortSignal): Promise<void>; }
+ 
+ export class NotConfiguredPushAdapter implements PushDeliveryAdapter {
+@@ -105,10 +105,10 @@ export class FcmHttpAdapter implements PushDeliveryAdapter {
+         body: JSON.stringify({
+           message: {
+             token: message.token,
+-            notification: {
++            ...(message.dataOnly ? {} : { notification: {
+               title: message.title,
+               body: message.body,
+-            },
++            } }),
+             data: message.data ?? {},
+           },
+         }),
+diff --git a/artifacts/api-server/src/modules/emails/emails.service.ts b/artifacts/api-server/src/modules/emails/emails.service.ts
+index 7b6760f..e94ab60 100644
+--- a/artifacts/api-server/src/modules/emails/emails.service.ts
++++ b/artifacts/api-server/src/modules/emails/emails.service.ts
+@@ -28,8 +28,8 @@ import {
+   trashGmailMessage,
+   untrashGmailMessage,
+ } from "../gmail/gmail.service.js";
+-import { deliverNotification, PushProvider } from "../notifications/notifications.service.js";
+-import { createPushAdapter } from "../../lib/external-adapters.js";
++import { notifyIncoming } from "../notifications/incoming.js";
++
+ import { reconcileFollowUpsForIncomingReply } from "../productivity/productivity.service.js";
+ import { getThreatAnalysesForUser } from "../security/threat-protection.service.js";
+ import { assertMailboxScopeConfigured, normalizeMailboxScope } from "./mailbox-scope.js";
+@@ -37,43 +37,6 @@ import { writeAuditLog } from "../../lib/audit.js";
+ 
+ export type EmailFolder = "inbox" | "sent" | "drafts" | "starred" | "archive" | "trash" | "spam";
+ 
+-let emailPushProvider: ReturnType<typeof createPushAdapter> | undefined;
+-
+-function getEmailPushProvider() {
+-  if (!emailPushProvider) {
+-    emailPushProvider = createPushAdapter();
+-  }
+-  return emailPushProvider;
+-}
+-
+-function getEmailPushProviderAsNotificationProvider() {
+-  const adapter = getEmailPushProvider();
+-
+-  return {
+-    state: adapter instanceof Object && "provider" in adapter
+-      ? "CONFIGURED" as const
+-      : "CONFIGURED" as const,
+-    async send(device: { platform: string; pushToken: string }, notification: Parameters<PushProvider["send"]>[1]) {
+-      if (adapter instanceof Object && "deliver" in adapter && typeof adapter.deliver === "function") {
+-        await adapter.deliver({
+-          token: device.pushToken,
+-          title: notification.subject ?? "New email",
+-          body: notification.bodyPreview ?? "",
+-          data: {
+-            eventId: notification.eventId,
+-            eventType: notification.eventType,
+-            userId: notification.userId,
+-            ...(notification.emailId ? { emailId: notification.emailId } : {}),
+-          },
+-        }, AbortSignal.timeout(10_000));
+-        return "sent" as const;
+-      }
+-
+-      return "failed" as const;
+-    },
+-  } satisfies PushProvider;
+-}
+-
+ export type ListEmailFolder = EmailFolder | "snoozed";
+ 
+ export type EmailStatus =
+@@ -128,6 +91,7 @@ type EmailRow = typeof emailsTable.$inferSelect;
+ 
+ function formatEmail(email: typeof emailsTable.$inferSelect, threat: unknown = null) {
+   return {
++    accountId: email.accountId,
+     id: email.id,
+     subject: email.subject,
+ 
+@@ -736,23 +700,15 @@ export async function dispatchClaimedEmail(email: EmailRow, options: { markFaile
+             labels: email.labels ?? [],
+             status: "sent",
+             sentAt,
+-          }).returning({ id: emailsTable.id });
++          }).returning();
++          if (recipientEmail) await notifyIncoming(recipientEmail, recipient.email);
+           if (recipientEmail) await reconcileFollowUpsForIncomingReply(recipient.id, recipientEmail.id);
+         }
+       } catch (fanoutError) {
+         logger.warn({ emailId: email.id, error: sanitizeQueueError(fanoutError), status: "fanout_deferred" }, "Recipient mailbox fan-out failed after source delivery");
+       }
+     }
+-    const realtimeEvent = await publishUserEvent(email.userId, { event: "email.updated", data: { emailId: email.id, change: "updated" } });
+-    if (process.env.ENABLE_NOTIFICATIONS === "true" || process.env.ENABLE_NOTIFICATIONS === "1") {
+-      // Best effort: the message is already stored as "sent", so a push failure must never turn into a failed send
+-      // (the surrounding catch rethrows, which made callers report - or retry - an e-mail that had been delivered).
+-      try {
+-        await deliverNotification(getEmailPushProviderAsNotificationProvider(), { eventId: realtimeEvent.id, eventType: realtimeEvent.event, userId: email.userId, emailId: email.id, subject: email.subject, bodyPreview: email.bodyText });
+-      } catch (notificationError) {
+-        logger.warn({ emailId: email.id, error: sanitizeQueueError(notificationError) }, "Push notification could not be delivered; the e-mail was sent");
+-      }
+-    }
++    await publishUserEvent(email.userId, { event: "email.updated", data: { emailId: email.id, change: "updated" } });
+     return updatedEmail;
+ 
+   } catch (error: unknown) {
+diff --git a/artifacts/api-server/src/modules/gmail/gmail.service.ts b/artifacts/api-server/src/modules/gmail/gmail.service.ts
+index 504769c..27c3cdf 100644
+--- a/artifacts/api-server/src/modules/gmail/gmail.service.ts
++++ b/artifacts/api-server/src/modules/gmail/gmail.service.ts
+@@ -1,3 +1,4 @@
++import { notifyIncoming } from "../notifications/incoming.js";
+ import { createHash, randomUUID } from "node:crypto";
+ import jwt, { type JwtPayload as JsonWebTokenPayload } from "jsonwebtoken";
+ import { and, desc, eq } from "drizzle-orm";
+@@ -1414,6 +1415,7 @@ async function importMessages(
+ 
+     if (inserted) {
+       imported += 1;
++      if (connection.lastSyncedAt && inserted.createdAt >= connection.lastSyncedAt) await notifyIncoming(inserted, gmailEmail);
+       await persistThreatAnalysis(userId, inserted.id, {
+         fromEmail: message.fromEmail,
+         fromName: message.fromName,
+diff --git a/artifacts/api-server/src/modules/notifications/incoming.ts b/artifacts/api-server/src/modules/notifications/incoming.ts
+new file mode 100644
+index 0000000..265d389
+--- /dev/null
++++ b/artifacts/api-server/src/modules/notifications/incoming.ts
+@@ -0,0 +1,30 @@
++import type { emailsTable } from "@workspace/db";
++import { createPushAdapter } from "../../lib/external-adapters.js";
++import { logger } from "../../lib/logger.js";
++import { deliverNotification } from "./notifications.service.js";
++
++export async function notifyIncoming(email: typeof emailsTable.$inferSelect, address: string) {
++  if (!["true", "1"].includes(process.env.ENABLE_NOTIFICATIONS ?? "") ||
++      email.folder !== "inbox" || email.isRead || email.isDraft) return;
++  try {
++    const adapter = createPushAdapter();
++    await deliverNotification({
++      async send(device, notification) {
++        const data = {
++          userId: email.userId, emailId: email.id, account: email.accountId ?? "local",
++          thread: email.threadId ?? email.id,
++          important: String(email.isStarred || email.labels.includes("IMPORTANT")),
++          title: notification.subject || "Zephyx Mail",
++          summary: notification.bodyPreview || "",
++          accountLabel: notification.showPreview ? address : "",
++        };
++        await adapter.deliver({ token: device.pushToken, dataOnly: device.platform === "web",
++          title: data.title, body: data.summary, data }, AbortSignal.timeout(10000));
++        return "sent";
++      },
++    }, { userId: email.userId, emailId: email.id, eventId: email.id, eventType: "email.received",
++      subject: email.subject, bodyPreview: email.bodyText });
++  } catch (error) {
++    logger.warn({ emailId: email.id, errorName: error instanceof Error ? error.name : "unknown" }, "Incoming notification failed");
++  }
++}
+diff --git a/artifacts/api-server/src/modules/outlook/outlook.service.ts b/artifacts/api-server/src/modules/outlook/outlook.service.ts
+index 1dca7b5..d3e8983 100644
+--- a/artifacts/api-server/src/modules/outlook/outlook.service.ts
++++ b/artifacts/api-server/src/modules/outlook/outlook.service.ts
+@@ -1,3 +1,4 @@
++import { notifyIncoming } from "../notifications/incoming.js";
+ import { createHash } from "node:crypto";
+ import { and, eq } from "drizzle-orm";
+ import {
+@@ -109,6 +110,8 @@ export type OutlookMessage = {
+   ccRecipients?: Recipient[];
+   body?: { content?: string; contentType?: string };
+   bodyPreview?: string;
++  conversationId?: string;
++  importance?: string;
+   receivedDateTime?: string;
+   internetMessageId?: string;
+   isRead?: boolean;
+@@ -150,9 +153,11 @@ export function importedMessage(userId: string, accountId: string, message: Outl
+     isRead: Boolean(message.isRead),
+     isStarred: message.flag?.flagStatus === "flagged",
+     status: "sent" as const,
++    threadId: message.conversationId ?? null,
+     messageId: message.internetMessageId ?? null,
+     labels: [
+       "Outlook · local copy",
++      ...(message.importance === "high" ? ["IMPORTANT"] : []),
+       ...(message.hasAttachments ? ["Attachments available in Outlook"] : []),
+     ],
+     sentAt: Number.isNaN(received.getTime()) ? new Date() : received,
+@@ -175,7 +180,7 @@ export async function syncOutlook(userId: string, accountId: string) {
+         $top: "50",
+         $orderby: "receivedDateTime desc",
+         $select:
+-          "id,subject,from,toRecipients,ccRecipients,body,bodyPreview,receivedDateTime,internetMessageId,isRead,flag,hasAttachments",
++          "id,subject,from,toRecipients,ccRecipients,body,bodyPreview,receivedDateTime,internetMessageId,isRead,flag,hasAttachments,conversationId,importance",
+       });
+       const path = `me/mailFolders/inbox/messages?${params}`;
+       let page: { value: OutlookMessage[] };
+@@ -188,6 +193,7 @@ export async function syncOutlook(userId: string, accountId: string) {
+         page = await graphRequest(path, token);
+       }
+       if (!Array.isArray(page.value)) throw oauthError("Invalid Microsoft mailbox response", 502);
++      const fresh: (typeof emailsTable.$inferSelect)[] = [];
+       let imported = 0;
+       for (const message of page.value.slice(0, 50)) {
+         // Imported copies remain local: subsequent sync never overwrites local edits or calls Gmail.
+@@ -195,14 +201,15 @@ export async function syncOutlook(userId: string, accountId: string) {
+           .insert(emailsTable)
+           .values(importedMessage(userId, accountId, message))
+           .onConflictDoNothing({ target: emailsTable.id })
+-          .returning({ id: emailsTable.id });
++          .returning();
++        if (inserted[0] && account.lastSyncedAt && inserted[0].createdAt >= account.lastSyncedAt) fresh.push(inserted[0]);
+         imported += inserted.length;
+       }
+       await tx
+         .update(accounts)
+         .set({ lastSyncedAt: new Date(), updatedAt: new Date() })
+         .where(owned(userId, accountId));
+-      return { imported, checked: Math.min(page.value.length, 50) };
++      return { fresh, address: account.emailAddress, imported, checked: Math.min(page.value.length, 50) };
+     } catch (error) {
+       if ((error as { statusCode?: number }).statusCode === 401)
+         await tx
+@@ -213,7 +220,8 @@ export async function syncOutlook(userId: string, accountId: string) {
+     }
+   });
+   if ("error" in result) throw result.error;
+-  return result;
++  for (const email of result.fresh) await notifyIncoming(email, result.address);
++  return { imported: result.imported, checked: result.checked };
+ }
+ export async function disconnectOutlook(userId: string, accountId: string) {
+   // Clearing credentials retains the account id and imported copies for account filtering.
+diff --git a/artifacts/novamail-web/src/components/mail-alert-options.tsx b/artifacts/novamail-web/src/components/mail-alert-options.tsx
+new file mode 100644
+index 0000000..56c73da
+--- /dev/null
++++ b/artifacts/novamail-web/src/components/mail-alert-options.tsx
+@@ -0,0 +1,76 @@
++import { useEffect, useState } from "react";
++import { useQuery } from "@tanstack/react-query";
++import { useAuth } from "@/hooks/use-auth";
++import { useI18n } from "@/hooks/use-i18n";
++import { listProductivityAccounts } from "@/lib/feature-api";
++
++function ruleKey(user: string, ...parts: string[]) {
++  return "/_mail_alert_rules/" + [user, ...parts].map(encodeURIComponent).join("/");
++}
++
++function useDeviceRule(key: string, fallback: string) {
++  const [state, setState] = useState({ key: "", value: fallback, error: false });
++  const [pending, setPending] = useState(false);
++  useEffect(() => {
++    let active = true;
++    (async () => {
++      const cache = await caches.open("mail-alert-options-v1");
++      const value = await (await cache.match(key))?.text();
++      if (active) setState({ key, value: value ?? fallback, error: false });
++    })().catch(() => { if (active) setState({ key, value: fallback, error: true }); });
++    return () => { active = false; };
++  }, [key, fallback]);
++  async function save(value: string) {
++    setPending(true);
++    try {
++      const cache = await caches.open("mail-alert-options-v1");
++      await cache.put(key, new Response(value));
++      setState({ key, value, error: false });
++    } catch { setState(old => ({ ...old, error: true })); }
++    finally { setPending(false); }
++  }
++  return { value: state.key === key ? state.value : fallback, save, disabled: pending || state.key !== key, error: state.error };
++}
++
++export function MuteConversation({ account, thread }: { account: string; thread: string }) {
++  const { user } = useAuth();
++  const { t } = useI18n();
++  const rule = useDeviceRule(ruleKey(user?.id ?? "", "thread", account, thread), "off");
++  return <label><input type="checkbox" disabled={rule.disabled} checked={rule.value === "on"}
++    onChange={e => void rule.save(e.target.checked ? "on" : "off")} /> {t("pushSettings.muteThread")}
++    {rule.error && <span role="alert"> {t("pushSettings.saveError")}</span>}</label>;
++}
++
++function MailboxRule({ id, address, owner }: { id: string; address: string; owner: string }) {
++  const { t } = useI18n();
++  const rule = useDeviceRule(ruleKey(owner, "account", id), "all");
++  return <label className="flex flex-wrap items-center justify-between gap-2">
++    {address}<select className="bg-background" value={rule.value} disabled={rule.disabled}
++      onChange={e => void rule.save(e.target.value)}>
++      {["all", "important", "off"].map(mode => <option key={mode} value={mode}>{t("pushSettings." + mode)}</option>)}
++    </select>{rule.error && <span role="alert">{t("pushSettings.saveError")}</span>}</label>;
++}
++
++export function MailAlertOptions() {
++  const { user } = useAuth();
++  const { t } = useI18n();
++  const accounts = useQuery({ queryKey: ["alert-mailboxes", user?.id], queryFn: listProductivityAccounts, enabled: !!user });
++  const rule = useDeviceRule(ruleKey(user?.id ?? "", "quiet"), "");
++  const [start, setStart] = useState("22:00");
++  const [end, setEnd] = useState("07:00");
++  useEffect(() => {
++    if (rule.value) { const [from, to] = rule.value.split("/"); setStart(from); setEnd(to); }
++  }, [rule.value]);
++  return <section className="space-y-4 rounded-xl border p-4">
++    <h2 className="font-semibold">{t("pushSettings.deviceRules")}</h2>
++    {accounts.data?.accounts.map(account => <MailboxRule key={account.id} owner={user!.id} id={account.id} address={account.emailAddress} />)}
++    {accounts.isError && <button onClick={() => void accounts.refetch()}>{t("pushSettings.retry")}</button>}
++    <fieldset className="space-y-2"><legend>{t("pushSettings.quiet")}</legend>
++      <label>{t("pushSettings.from")} <input type="time" value={start} onChange={e => setStart(e.target.value)} /></label>
++      <label>{t("pushSettings.until")} <input type="time" value={end} onChange={e => setEnd(e.target.value)} /></label>
++      <div className="flex gap-4"><button disabled={rule.disabled || !start || !end || start === end}
++        onClick={() => void rule.save(start + "/" + end)}>{t("pushSettings.saveQuiet")}</button>
++      <button disabled={rule.disabled || !rule.value} onClick={() => void rule.save("")}>{t("pushSettings.off")}</button></div>
++      <p role="status">{rule.error ? t("pushSettings.saveError") : rule.value || t("pushSettings.off")}</p>
++    </fieldset></section>;
++}
+diff --git a/artifacts/novamail-web/src/pages/inbox.tsx b/artifacts/novamail-web/src/pages/inbox.tsx
+index 5d29c9b..76125f2 100644
+--- a/artifacts/novamail-web/src/pages/inbox.tsx
++++ b/artifacts/novamail-web/src/pages/inbox.tsx
+@@ -1,3 +1,5 @@
++import { MuteConversation } from "@/components/mail-alert-options";
++import { featureRequest } from "@/lib/feature-api";
+ import { useMailboxSelection } from "@/hooks/use-mailbox-selection";
+ import { useEffect, useMemo, useRef, useState } from "react";
+ import React from "react";
+@@ -163,6 +165,13 @@ export default function Inbox() {
+   });
+ 
+   const [accountId, setAccountId] = useMailboxSelection();
++  const [pushLink] = useState(() => new URLSearchParams(window.location.search));
++  const targetMailbox = pushLink.get("owner") === user?.id ? pushLink.get("mailbox") : null;
++  const [actionError, setActionError] = useState(false);
++  const [working, setWorking] = useState(false);
++  useEffect(() => {
++    if (targetMailbox) setAccountId(targetMailbox);
++  }, [targetMailbox]);
+   const listPane = useRef<HTMLElement>(null);
+   const returnPosition = useRef<{ folder: string; account: string; top: number; row: HTMLElement | null } | null>(null);
+   React.useLayoutEffect(() => {
+@@ -305,7 +314,7 @@ export default function Inbox() {
+   useEffect(() => {
+     if (previousAccountId.current === accountId) return;
+     previousAccountId.current = accountId;
+-    setSelectedEmailId(null);
++    if (targetMailbox !== accountId || selectedEmailId !== pushLink.get("email")) setSelectedEmailId(null);
+   }, [accountId]);
+ 
+   const { data: selectedEmailData } = useQuery({
+@@ -409,6 +418,31 @@ export default function Inbox() {
+     setIsComposeOpen(true);
+   };
+ 
++  const consumedClick = useRef(false);
++  useEffect(() => {
++    const receipt = pushLink.get("receipt");
++    if (!receipt || consumedClick.current || !user || !selectedEmailData ||
++        selectedEmailData.id !== pushLink.get("email") || user.id !== pushLink.get("owner") ||
++        (targetMailbox && targetMailbox !== accountId)) return;
++    consumedClick.current = true;
++    void (async () => {
++      const cache = await caches.open("mail-alert-clicks-v1");
++      const key = "/_alert_click/" + encodeURIComponent(receipt);
++      const record = await cache.match(key);
++      if (!record || !(await cache.delete(key)) || Number(record.headers.get("Expires-At")) < Date.now()) return;
++      const click = await record.json();
++      if (click.owner !== user.id || click.emailId !== selectedEmailData.id) return;
++      if (click.action === "reply") { handleReply(selectedEmailData); return; }
++      if (click.action !== "read" && click.action !== "archive") return;
++      setWorking(true);
++      const read = click.action === "read";
++      await featureRequest("/emails/" + encodeURIComponent(click.emailId) + (read ? "/read" : "/move"),
++        { method: "PATCH", body: JSON.stringify(read ? { isRead: true } : { folder: "archive" }) });
++      await queryClient.invalidateQueries();
++      closeSelectedEmail();
++    })().catch(() => setActionError(true)).finally(() => setWorking(false));
++  }, [user, selectedEmailData, targetMailbox, accountId, pushLink]);
++
+   const handleReplyAll = (email: Email) => {
+     const primaryRecipients = removeDuplicateRecipients(
+       [email.from, ...(email.to || [])],
+@@ -589,6 +623,26 @@ export default function Inbox() {
+ 
+   return (
+     <div className="novamail-global-shell h-screen w-full flex flex-col overflow-hidden bg-background" data-compact-mailbox={compact || undefined}>
++      {selectedEmailData?.id === pushLink.get("email") && selectedEmailData && pushLink.has("pushAction") && (
++        <div className="flex flex-wrap items-center gap-3 border-b p-2" aria-busy={working}>
++          <button onClick={() => handleReply(selectedEmailData)}>{t("pushSettings.reply")}</button>
++          {(["read", "archive"] as const).map(action => <button key={action} disabled={working} onClick={async () => {
++            setWorking(true); setActionError(false);
++            try {
++              const read = action === "read";
++              await featureRequest("/emails/" + encodeURIComponent(selectedEmailData.id) + (read ? "/read" : "/move"),
++                { method: "PATCH", body: JSON.stringify(read ? { isRead: true } : { folder: "archive" }) });
++              await queryClient.invalidateQueries();
++              closeSelectedEmail();
++            } catch { setActionError(true); } finally { setWorking(false); }
++          }}>{t("pushSettings." + action)}</button>)}
++          <MuteConversation account={targetMailbox || accountId} thread={selectedEmailData.threadId || selectedEmailData.id} />
++          {actionError && <span role="alert">{t("pushSettings.saveError")}</span>}
++        </div>
++      )}
++      {selectedEmailData && !(selectedEmailData.id === pushLink.get("email") && pushLink.has("pushAction")) &&
++        <MuteConversation account={(selectedEmailData as Email & { accountId?: string }).accountId || "local"}
++          thread={selectedEmailData.threadId || selectedEmailData.id} />}
+       <EmailVerificationBanner collapsible />
+       <TwoFactorBanner email={user?.email} onEnable={() => setLocation("/settings")} collapsible />
+       {compact ? (

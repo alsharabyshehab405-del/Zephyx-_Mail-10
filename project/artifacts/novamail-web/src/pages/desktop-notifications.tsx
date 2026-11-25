@@ -1,176 +1,106 @@
-import { useState } from "react";
-import { Bell, BellOff, CheckCircle2, ShieldCheck } from "lucide-react";
+import { MailAlertOptions } from "@/components/mail-alert-options";
+import { useEffect, useState } from "react";
 import { useI18n } from "@/hooks/use-i18n";
+import { accessToken, featureRequest } from "@/lib/feature-api";
 import { registerFirebaseWebPush } from "@/lib/firebase-messaging";
+
+type Preferences = { pushEnabled: boolean; showPreview: boolean };
+const path = "/notifications/preferences";
+function browserPermission() {
+  return window.isSecureContext && "serviceWorker" in navigator && "Notification" in window
+    ? Notification.permission : "unsupported";
+}
 
 export default function DesktopNotifications() {
   const { t } = useI18n();
-  const [loading, setLoading] = useState(false);
-  const [status, setStatus] = useState<"idle" | "success" | "denied" | "error">("idle");
-  const [message, setMessage] = useState("");
+  const label = (key: string) => t("pushSettings." + key);
+  const [permission, setPermission] = useState(browserPermission);
+  const [prefs, setPrefs] = useState<Preferences | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [registered, setRegistered] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [loadFailed, setLoadFailed] = useState(false);
 
-  const enableNotifications = async () => {
-    setLoading(true);
-    setStatus("idle");
-    setMessage("");
+  useEffect(() => {
+    const refresh = () => setPermission(browserPermission());
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, []);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoadFailed(false);
+    featureRequest<Preferences>(path, { signal: controller.signal })
+      .then(result => { if (!controller.signal.aborted) setPrefs(result); })
+      .catch(() => { if (!controller.signal.aborted) setLoadFailed(true); });
+    return () => controller.abort();
+  }, [attempt]);
+
+  async function enable() {
+    const token = accessToken();
+    if (!token) { setNotice("login"); return; }
+    setBusy(true);
+    setRegistered(false);
     try {
-      const token = localStorage.getItem("novamail-access");
-
-      if (!token) {
-        throw new Error("Authentication is required to enable notifications.");
-      }
-
-      if (!("Notification" in window)) {
-        throw new Error("Browser notifications are not supported.");
-      }
-
-      if (Notification.permission === "denied") {
-        setStatus("denied");
-        setMessage("Notification permission is blocked in the browser.");
-        return;
-      }
-
       const result = await registerFirebaseWebPush(token);
-
-      if (result?.permission === "denied") {
-        setStatus("denied");
-        setMessage("Notification permission was denied.");
-        return;
-      }
-
-      setStatus("success");
-      setMessage("Desktop notifications are enabled successfully.");
-    } catch (error) {
-      const text =
-        error instanceof Error
-          ? error.message
-          : String(error);
-
-      console.error("Failed to enable desktop notifications:", error);
-      setStatus("error");
-      setMessage(text);
+      setRegistered(result.status === "registered");
+      setNotice(result.status === "registered" ? "registered" : result.permission);
+    } catch {
+      setNotice("registerError");
     } finally {
-      setLoading(false);
+      setPermission(browserPermission());
+      setBusy(false);
     }
-  };
+  }
 
-  const permission =
-    typeof window !== "undefined" && "Notification" in window
-      ? Notification.permission
-      : "unsupported";
+  async function toggle(key: keyof Preferences) {
+    if (!prefs) return;
+    setBusy(true);
+    try {
+      const updated = await featureRequest<Preferences>(path, {
+        method: "PATCH", body: JSON.stringify({ [key]: !prefs[key] }),
+      });
+      setPrefs(updated);
+      setNotice("saved");
+    } catch { setNotice("saveError"); }
+    finally { setBusy(false); }
+  }
 
-  return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
-      <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:px-8">
-        <div className="mb-8">
-          <div className="mb-3 flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-500/15 text-indigo-400">
-              <Bell className="h-6 w-6" />
-            </div>
+  async function testDisplay() {
+    setBusy(true);
+    try {
+      const worker = await navigator.serviceWorker.getRegistration();
+      if (!worker?.active) throw new Error("Inactive worker");
+      await worker.showNotification("Zephyx Mail", { body: label("example"), tag: "zephyx-local-test" });
+      setNotice("tested");
+    } catch { setNotice("testError"); }
+    finally { setBusy(false); }
+  }
 
-            <div>
-              <h1 className="text-2xl font-semibold">
-                {t("navigation.desktopNotifications", {
-                  defaultValue: "Desktop notifications",
-                })}
-              </h1>
-
-              <p className="mt-1 text-sm text-slate-400">
-                Get notified about new mail and important account activity.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div className="grid gap-5 md:grid-cols-2">
-          <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 shadow-xl">
-            <div className="mb-5 flex items-center gap-3">
-              <ShieldCheck className="h-5 w-5 text-emerald-400" />
-              <h2 className="font-semibold">Notification status</h2>
-            </div>
-
-            <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
-              <div className="flex items-center justify-between gap-4">
-                <span className="text-sm text-slate-400">
-                  Browser permission
-                </span>
-
-                <span
-                  className={
-                    permission === "granted"
-                      ? "rounded-full bg-emerald-500/10 px-3 py-1 text-xs text-emerald-400"
-                      : permission === "denied"
-                        ? "rounded-full bg-red-500/10 px-3 py-1 text-xs text-red-400"
-                        : "rounded-full bg-slate-800 px-3 py-1 text-xs text-slate-300"
-                  }
-                >
-                  {permission}
-                </span>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={enableNotifications}
-              disabled={loading}
-              className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 text-sm font-medium text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {loading ? (
-                "Enabling..."
-              ) : permission === "granted" ? (
-                <>
-                  <Bell className="h-4 w-4" />
-                  Enable / refresh notifications
-                </>
-              ) : (
-                <>
-                  <Bell className="h-4 w-4" />
-                  Enable desktop notifications
-                </>
-              )}
-            </button>
-
-            {message && (
-              <div
-                className={`mt-4 rounded-xl border p-3 text-sm ${
-                  status === "success"
-                    ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-300"
-                    : status === "denied"
-                      ? "border-red-500/20 bg-red-500/10 text-red-300"
-                      : "border-amber-500/20 bg-amber-500/10 text-amber-300"
-                }`}
-              >
-                {message}
-              </div>
-            )}
-          </section>
-
-          <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 shadow-xl">
-            <div className="mb-5 flex items-center gap-3">
-              <BellOff className="h-5 w-5 text-slate-400" />
-              <h2 className="font-semibold">What you can receive</h2>
-            </div>
-
-            <div className="space-y-4 text-sm text-slate-400">
-              <div className="flex gap-3">
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-indigo-400" />
-                <span>New incoming email notifications.</span>
-              </div>
-
-              <div className="flex gap-3">
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-indigo-400" />
-                <span>Important account and security notifications.</span>
-              </div>
-
-              <div className="flex gap-3">
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-indigo-400" />
-                <span>Push notifications while Zephyx Mail is not active.</span>
-              </div>
-            </div>
-          </section>
-        </div>
+  const button = "rounded-lg bg-indigo-600 px-4 py-2 text-white disabled:opacity-50";
+  return <main className="mx-auto max-w-xl space-y-5 p-4">
+    <h1 className="text-2xl font-semibold">{label("title")}</h1>
+    <section className="space-y-4 rounded-xl border p-4">
+      <h2 className="font-semibold">{label("device")}</h2>
+      <p>{label(permission)}</p>
+      <div className="flex flex-wrap gap-2">
+        <button className={button} disabled={busy || permission === "unsupported" || permission === "denied"} onClick={enable}>
+          {label(registered ? "refresh" : "enable")}
+        </button>
+        <button className={button} disabled={busy || permission !== "granted"} onClick={testDisplay}>{label("test")}</button>
       </div>
-    </div>
-  );
+    </section>
+    <section className="space-y-4 rounded-xl border p-4">
+      <h2 className="font-semibold">{label("account")}</h2>
+      {prefs ? (["pushEnabled", "showPreview"] as const).map(key =>
+        <label key={key} className="flex items-center gap-3">
+          <input type="checkbox" checked={prefs[key]} disabled={busy} onChange={() => toggle(key)} />
+          {label(key)}
+        </label>
+      ) : loadFailed ? <button className={button} onClick={() => setAttempt(a => a + 1)}>{label("retry")}</button> : <p>{label("loading")}</p>}
+    </section>
+    <MailAlertOptions />
+    <p role="status" aria-live="polite">{notice && label(notice)}</p>
+  </main>;
 }

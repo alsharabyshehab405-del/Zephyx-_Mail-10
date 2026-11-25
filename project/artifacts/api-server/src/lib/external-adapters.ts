@@ -24,7 +24,7 @@ export class FakeAntivirusScanner implements AntivirusScanner {
 
 export { ClamAvInstreamScanner } from "./clamav-instream.js";
 
-export type PushMessage = { token: string; title: string; body: string; data?: Record<string, string> };
+export type PushMessage = { dataOnly?: boolean; token: string; title: string; body: string; data?: Record<string, string> };
 export interface PushDeliveryAdapter { deliver(message: PushMessage, signal?: AbortSignal): Promise<void>; }
 
 export class NotConfiguredPushAdapter implements PushDeliveryAdapter {
@@ -105,10 +105,10 @@ export class FcmHttpAdapter implements PushDeliveryAdapter {
         body: JSON.stringify({
           message: {
             token: message.token,
-            notification: {
+            ...(message.dataOnly ? {} : { notification: {
               title: message.title,
               body: message.body,
-            },
+            } }),
             data: message.data ?? {},
           },
         }),

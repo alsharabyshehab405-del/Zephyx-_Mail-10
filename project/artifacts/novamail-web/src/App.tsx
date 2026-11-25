@@ -29,6 +29,7 @@ import Workspace from '@/pages/workspace';
 import PrivacyCenter from '@/pages/privacy-center';
 import EnterpriseSecurity from '@/pages/enterprise-security';
 import CommerceHub from '@/pages/commerce-hub';
+import Billing from "@/pages/billing";
 import DesktopNotifications from "@/pages/desktop-notifications";
 
 function RealtimeBridge() {
@@ -75,6 +76,7 @@ function Router() {
       <Route path="/enterprise-security">
         <ProtectedRoute><EnterpriseSecurity /></ProtectedRoute>
       </Route>
+    <Route path="/billing"><ProtectedRoute><Billing /></ProtectedRoute></Route>
     <Route path="/desktop-notifications">
       <ProtectedRoute>
         <DesktopNotifications />

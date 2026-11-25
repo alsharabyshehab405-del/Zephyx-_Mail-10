@@ -1,3 +1,5 @@
+import { MuteConversation } from "@/components/mail-alert-options";
+import { featureRequest } from "@/lib/feature-api";
 import { useMailboxSelection } from "@/hooks/use-mailbox-selection";
 import { useEffect, useMemo, useRef, useState } from "react";
 import React from "react";
@@ -163,6 +165,13 @@ export default function Inbox() {
   });
 
   const [accountId, setAccountId] = useMailboxSelection();
+  const [pushLink] = useState(() => new URLSearchParams(window.location.search));
+  const targetMailbox = pushLink.get("owner") === user?.id ? pushLink.get("mailbox") : null;
+  const [actionError, setActionError] = useState(false);
+  const [working, setWorking] = useState(false);
+  useEffect(() => {
+    if (targetMailbox) setAccountId(targetMailbox);
+  }, [targetMailbox]);
   const listPane = useRef<HTMLElement>(null);
   const returnPosition = useRef<{ folder: string; account: string; top: number; row: HTMLElement | null } | null>(null);
   React.useLayoutEffect(() => {
@@ -305,7 +314,7 @@ export default function Inbox() {
   useEffect(() => {
     if (previousAccountId.current === accountId) return;
     previousAccountId.current = accountId;
-    setSelectedEmailId(null);
+    if (targetMailbox !== accountId || selectedEmailId !== pushLink.get("email")) setSelectedEmailId(null);
   }, [accountId]);
 
   const { data: selectedEmailData } = useQuery({
@@ -408,6 +417,31 @@ export default function Inbox() {
 
     setIsComposeOpen(true);
   };
+
+  const consumedClick = useRef(false);
+  useEffect(() => {
+    const receipt = pushLink.get("receipt");
+    if (!receipt || consumedClick.current || !user || !selectedEmailData ||
+        selectedEmailData.id !== pushLink.get("email") || user.id !== pushLink.get("owner") ||
+        (targetMailbox && targetMailbox !== accountId)) return;
+    consumedClick.current = true;
+    void (async () => {
+      const cache = await caches.open("mail-alert-clicks-v1");
+      const key = "/_alert_click/" + encodeURIComponent(receipt);
+      const record = await cache.match(key);
+      if (!record || !(await cache.delete(key)) || Number(record.headers.get("Expires-At")) < Date.now()) return;
+      const click = await record.json();
+      if (click.owner !== user.id || click.emailId !== selectedEmailData.id) return;
+      if (click.action === "reply") { handleReply(selectedEmailData); return; }
+      if (click.action !== "read" && click.action !== "archive") return;
+      setWorking(true);
+      const read = click.action === "read";
+      await featureRequest("/emails/" + encodeURIComponent(click.emailId) + (read ? "/read" : "/move"),
+        { method: "PATCH", body: JSON.stringify(read ? { isRead: true } : { folder: "archive" }) });
+      await queryClient.invalidateQueries();
+      closeSelectedEmail();
+    })().catch(() => setActionError(true)).finally(() => setWorking(false));
+  }, [user, selectedEmailData, targetMailbox, accountId, pushLink]);
 
   const handleReplyAll = (email: Email) => {
     const primaryRecipients = removeDuplicateRecipients(
@@ -589,6 +623,26 @@ export default function Inbox() {
 
   return (
     <div className="novamail-global-shell h-screen w-full flex flex-col overflow-hidden bg-background" data-compact-mailbox={compact || undefined}>
+      {selectedEmailData?.id === pushLink.get("email") && selectedEmailData && pushLink.has("pushAction") && (
+        <div className="flex flex-wrap items-center gap-3 border-b p-2" aria-busy={working}>
+          <button onClick={() => handleReply(selectedEmailData)}>{t("pushSettings.reply")}</button>
+          {(["read", "archive"] as const).map(action => <button key={action} disabled={working} onClick={async () => {
+            setWorking(true); setActionError(false);
+            try {
+              const read = action === "read";
+              await featureRequest("/emails/" + encodeURIComponent(selectedEmailData.id) + (read ? "/read" : "/move"),
+                { method: "PATCH", body: JSON.stringify(read ? { isRead: true } : { folder: "archive" }) });
+              await queryClient.invalidateQueries();
+              closeSelectedEmail();
+            } catch { setActionError(true); } finally { setWorking(false); }
+          }}>{t("pushSettings." + action)}</button>)}
+          <MuteConversation account={targetMailbox || accountId} thread={selectedEmailData.threadId || selectedEmailData.id} />
+          {actionError && <span role="alert">{t("pushSettings.saveError")}</span>}
+        </div>
+      )}
+      {selectedEmailData && !(selectedEmailData.id === pushLink.get("email") && pushLink.has("pushAction")) &&
+        <MuteConversation account={(selectedEmailData as Email & { accountId?: string }).accountId || "local"}
+          thread={selectedEmailData.threadId || selectedEmailData.id} />}
       <EmailVerificationBanner collapsible />
       <TwoFactorBanner email={user?.email} onEnable={() => setLocation("/settings")} collapsible />
       {compact ? (

@@ -1,3 +1,4 @@
+import { notifyIncoming } from "../notifications/incoming.js";
 import { createHash } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import {
@@ -109,6 +110,8 @@ export type OutlookMessage = {
   ccRecipients?: Recipient[];
   body?: { content?: string; contentType?: string };
   bodyPreview?: string;
+  conversationId?: string;
+  importance?: string;
   receivedDateTime?: string;
   internetMessageId?: string;
   isRead?: boolean;
@@ -150,9 +153,11 @@ export function importedMessage(userId: string, accountId: string, message: Outl
     isRead: Boolean(message.isRead),
     isStarred: message.flag?.flagStatus === "flagged",
     status: "sent" as const,
+    threadId: message.conversationId ?? null,
     messageId: message.internetMessageId ?? null,
     labels: [
       "Outlook · local copy",
+      ...(message.importance === "high" ? ["IMPORTANT"] : []),
       ...(message.hasAttachments ? ["Attachments available in Outlook"] : []),
     ],
     sentAt: Number.isNaN(received.getTime()) ? new Date() : received,
@@ -175,7 +180,7 @@ export async function syncOutlook(userId: string, accountId: string) {
         $top: "50",
         $orderby: "receivedDateTime desc",
         $select:
-          "id,subject,from,toRecipients,ccRecipients,body,bodyPreview,receivedDateTime,internetMessageId,isRead,flag,hasAttachments",
+          "id,subject,from,toRecipients,ccRecipients,body,bodyPreview,receivedDateTime,internetMessageId,isRead,flag,hasAttachments,conversationId,importance",
       });
       const path = `me/mailFolders/inbox/messages?${params}`;
       let page: { value: OutlookMessage[] };
@@ -188,6 +193,7 @@ export async function syncOutlook(userId: string, accountId: string) {
         page = await graphRequest(path, token);
       }
       if (!Array.isArray(page.value)) throw oauthError("Invalid Microsoft mailbox response", 502);
+      const fresh: (typeof emailsTable.$inferSelect)[] = [];
       let imported = 0;
       for (const message of page.value.slice(0, 50)) {
         // Imported copies remain local: subsequent sync never overwrites local edits or calls Gmail.
@@ -195,14 +201,15 @@ export async function syncOutlook(userId: string, accountId: string) {
           .insert(emailsTable)
           .values(importedMessage(userId, accountId, message))
           .onConflictDoNothing({ target: emailsTable.id })
-          .returning({ id: emailsTable.id });
+          .returning();
+        if (inserted[0] && account.lastSyncedAt && inserted[0].createdAt >= account.lastSyncedAt) fresh.push(inserted[0]);
         imported += inserted.length;
       }
       await tx
         .update(accounts)
         .set({ lastSyncedAt: new Date(), updatedAt: new Date() })
         .where(owned(userId, accountId));
-      return { imported, checked: Math.min(page.value.length, 50) };
+      return { fresh, address: account.emailAddress, imported, checked: Math.min(page.value.length, 50) };
     } catch (error) {
       if ((error as { statusCode?: number }).statusCode === 401)
         await tx
@@ -213,7 +220,8 @@ export async function syncOutlook(userId: string, accountId: string) {
     }
   });
   if ("error" in result) throw result.error;
-  return result;
+  for (const email of result.fresh) await notifyIncoming(email, result.address);
+  return { imported: result.imported, checked: result.checked };
 }
 export async function disconnectOutlook(userId: string, accountId: string) {
   // Clearing credentials retains the account id and imported copies for account filtering.

@@ -1,4 +1,5 @@
 import { microsoftOAuthCallback, outlookRouter } from "../modules/outlook/outlook.controller.js";
+import { invoiceRouter } from "../modules/billing/invoices.controller.js";
 import type { Express } from "express";
 import { chatRouter } from "./chat.js";
 import { authRouter } from "../modules/auth/auth.controller.js";
@@ -36,6 +37,7 @@ export function registerRoutes(app: Express): void {
   app.use("/api/chat", chatRouter());
   app.use("/api/ai", aiRouter());
   app.use("/api/productivity", productivityRouter());
+  app.use("/api/billing/invoices", invoiceRouter());
   app.use("/api/privacy", privacyRouter());
   app.use("/api/notifications", notificationsRouter());
   app.use("/api/security", securityRouter());

@@ -1,3 +1,4 @@
+import { notifyIncoming } from "../notifications/incoming.js";
 import { createHash, randomUUID } from "node:crypto";
 import jwt, { type JwtPayload as JsonWebTokenPayload } from "jsonwebtoken";
 import { and, desc, eq } from "drizzle-orm";
@@ -1414,6 +1415,7 @@ async function importMessages(
 
     if (inserted) {
       imported += 1;
+      if (connection.lastSyncedAt && inserted.createdAt >= connection.lastSyncedAt) await notifyIncoming(inserted, gmailEmail);
       await persistThreatAnalysis(userId, inserted.id, {
         fromEmail: message.fromEmail,
         fromName: message.fromName,

@@ -168,6 +168,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <Settings className="h-4 w-4" />
           <span>{t("settings.title")}</span>
         </Link>
+        <Link href="/billing" className="block rounded-md px-3.5 py-2 text-sm hover:bg-slate-800/50">{t("billing.title")}</Link>
         <Link href="/privacy-center" className={cn("flex items-center gap-3 rounded-md px-3.5 py-2 text-sm hover:bg-slate-800/50 hover:text-slate-200", location === "/privacy-center" ? "bg-slate-800 text-white" : "text-slate-400")} aria-current={location === "/privacy-center" ? "page" : undefined}>
           <ShieldCheck className="h-4 w-4" />
           <span>{t("workspace.privacyCenter")}</span>

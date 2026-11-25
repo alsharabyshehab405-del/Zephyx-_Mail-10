@@ -28,51 +28,14 @@ import {
   trashGmailMessage,
   untrashGmailMessage,
 } from "../gmail/gmail.service.js";
-import { deliverNotification, PushProvider } from "../notifications/notifications.service.js";
-import { createPushAdapter } from "../../lib/external-adapters.js";
+import { notifyIncoming } from "../notifications/incoming.js";
+
 import { reconcileFollowUpsForIncomingReply } from "../productivity/productivity.service.js";
 import { getThreatAnalysesForUser } from "../security/threat-protection.service.js";
 import { assertMailboxScopeConfigured, normalizeMailboxScope } from "./mailbox-scope.js";
 import { writeAuditLog } from "../../lib/audit.js";
 
 export type EmailFolder = "inbox" | "sent" | "drafts" | "starred" | "archive" | "trash" | "spam";
-
-let emailPushProvider: ReturnType<typeof createPushAdapter> | undefined;
-
-function getEmailPushProvider() {
-  if (!emailPushProvider) {
-    emailPushProvider = createPushAdapter();
-  }
-  return emailPushProvider;
-}
-
-function getEmailPushProviderAsNotificationProvider() {
-  const adapter = getEmailPushProvider();
-
-  return {
-    state: adapter instanceof Object && "provider" in adapter
-      ? "CONFIGURED" as const
-      : "CONFIGURED" as const,
-    async send(device: { platform: string; pushToken: string }, notification: Parameters<PushProvider["send"]>[1]) {
-      if (adapter instanceof Object && "deliver" in adapter && typeof adapter.deliver === "function") {
-        await adapter.deliver({
-          token: device.pushToken,
-          title: notification.subject ?? "New email",
-          body: notification.bodyPreview ?? "",
-          data: {
-            eventId: notification.eventId,
-            eventType: notification.eventType,
-            userId: notification.userId,
-            ...(notification.emailId ? { emailId: notification.emailId } : {}),
-          },
-        }, AbortSignal.timeout(10_000));
-        return "sent" as const;
-      }
-
-      return "failed" as const;
-    },
-  } satisfies PushProvider;
-}
 
 export type ListEmailFolder = EmailFolder | "snoozed";
 
@@ -128,6 +91,7 @@ type EmailRow = typeof emailsTable.$inferSelect;
 
 function formatEmail(email: typeof emailsTable.$inferSelect, threat: unknown = null) {
   return {
+    accountId: email.accountId,
     id: email.id,
     subject: email.subject,
 
@@ -736,23 +700,15 @@ export async function dispatchClaimedEmail(email: EmailRow, options: { markFaile
             labels: email.labels ?? [],
             status: "sent",
             sentAt,
-          }).returning({ id: emailsTable.id });
+          }).returning();
+          if (recipientEmail) await notifyIncoming(recipientEmail, recipient.email);
           if (recipientEmail) await reconcileFollowUpsForIncomingReply(recipient.id, recipientEmail.id);
         }
       } catch (fanoutError) {
         logger.warn({ emailId: email.id, error: sanitizeQueueError(fanoutError), status: "fanout_deferred" }, "Recipient mailbox fan-out failed after source delivery");
       }
     }
-    const realtimeEvent = await publishUserEvent(email.userId, { event: "email.updated", data: { emailId: email.id, change: "updated" } });
-    if (process.env.ENABLE_NOTIFICATIONS === "true" || process.env.ENABLE_NOTIFICATIONS === "1") {
-      // Best effort: the message is already stored as "sent", so a push failure must never turn into a failed send
-      // (the surrounding catch rethrows, which made callers report - or retry - an e-mail that had been delivered).
-      try {
-        await deliverNotification(getEmailPushProviderAsNotificationProvider(), { eventId: realtimeEvent.id, eventType: realtimeEvent.event, userId: email.userId, emailId: email.id, subject: email.subject, bodyPreview: email.bodyText });
-      } catch (notificationError) {
-        logger.warn({ emailId: email.id, error: sanitizeQueueError(notificationError) }, "Push notification could not be delivered; the e-mail was sent");
-      }
-    }
+    await publishUserEvent(email.userId, { event: "email.updated", data: { emailId: email.id, change: "updated" } });
     return updatedEmail;
 
   } catch (error: unknown) {
