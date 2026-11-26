@@ -19,7 +19,7 @@ export function invoiceRouter() {
   });
   router.get("/admin", requireAdmin, async (_req, res) => {
     res.json(await prisma.$queryRaw`SELECT i.id, u.email, description, currency, amount_minor AS "amountMinor",
-      status, created_at AS "createdAt" FROM zephyx_invoices i JOIN users u ON u.id=i.customer_id ORDER BY i.created_at DESC,i.id`);
+      status, i.created_at AS "createdAt" FROM zephyx_invoices i JOIN users u ON u.id=i.customer_id ORDER BY i.created_at DESC,i.id`);
   });
   router.post("/admin", requireAdmin, async (req, res) => {
     const parsed = invoice.safeParse(req.body);
