@@ -7,6 +7,7 @@ import helmet from "helmet";
 import cookieParser from "cookie-parser";
 import { pinoHttp } from "pino-http";
 import { logger } from "./lib/logger.js";
+import { registerCheckout, registerStripeWebhook } from "./modules/billing/payments.js";
 import { registerRoutes } from "./routes/index.js";
 import { sanitizeEmailHtmlPayload } from "./lib/sanitize-email-html.js";
 import { auditSensitiveRequests } from "./middlewares/audit-sensitive.js";
@@ -181,6 +182,7 @@ app.use((_req, res, next) => {
 });
 
 const requestBodyLimit = process.env.REQUEST_BODY_LIMIT_BYTES ?? "10485760";
+registerStripeWebhook(app);
 const jsonParser = express.json({ limit: requestBodyLimit });
 const urlencodedParser = express.urlencoded({ extended: true });
 
@@ -216,6 +218,7 @@ app.get("/api", (_req, res) => {
   res.status(200).json({ status: "ok" });
 });
 
+registerCheckout(app);
 registerRoutes(app);
 
 

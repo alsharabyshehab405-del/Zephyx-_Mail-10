@@ -1,3 +1,4 @@
+import { expireForManualSettlement } from "./payments.js";
 import { units } from "./currency-units.js";
 import { planRouter } from "./plans.js";
 import { Router } from "express";
@@ -55,11 +56,17 @@ export function invoiceRouter() {
     const update=z.object({status:z.enum(["paid","void"])}).strict().safeParse(req.body);
     if (!id.success || !update.success) {res.status(400).json({error:"INVALID_INVOICE"});return;}
     const {sub}=(req as AuthenticatedRequest).user;
-    const count=await prisma.$executeRaw`UPDATE zephyx_invoices AS target SET service_start=CASE WHEN target.plan_id IS NOT NULL AND ${update.data.status}='paid' THEN
+    const count=await prisma.$transaction(async tx => {
+      const [open] = await tx.$queryRaw<{stripe_session:string|null}[]>`SELECT stripe_session
+        FROM zephyx_invoices WHERE id=${id.data}::uuid AND status='open' FOR UPDATE`;
+      if (!open) return 0;
+      if (open.stripe_session && !await expireForManualSettlement(open.stripe_session)) return 0;
+      return tx.$executeRaw`UPDATE zephyx_invoices AS target SET service_start=CASE WHEN target.plan_id IS NOT NULL AND ${update.data.status}='paid' THEN
       GREATEST(CURRENT_DATE, (SELECT max((prior.service_start+make_interval(months=>prior.term_months))::date)
       FROM zephyx_invoices prior WHERE prior.customer_id=target.customer_id AND prior.plan_id IS NOT NULL AND prior.status='paid'))
       ELSE target.service_start END, status=${update.data.status},settled_at=now(),settled_by=${sub}
       WHERE id=${id.data}::uuid AND status='open'`;
+    }, {timeout:25000});
     if (!count) {res.status(409).json({error:"INVOICE_ALREADY_CLOSED"});return;}
     res.json({id:id.data,status:update.data.status});
   });

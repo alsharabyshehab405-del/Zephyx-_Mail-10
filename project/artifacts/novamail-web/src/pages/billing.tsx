@@ -36,6 +36,19 @@ export default function Billing() {
   const step=10 ** -digits;
   const names=new Intl.DisplayNames([locale],{type:"currency"});
   const [busy,setBusy]=useState(false);
+  async function pay(id:string) {
+    setBusy(true);
+    setError("");
+    try {
+      const session = await featureRequest<{url:string}>("/payments/checkout", {
+        method:"POST", body:JSON.stringify({invoiceId:id})
+      });
+      window.location.href = session.url;
+    } catch {
+      setError(tr("تعذّر فتح صفحة الدفع. حدّث الفاتورة وحاول مجددًا.","Could not open Checkout. Refresh and retry."));
+      setBusy(false);
+    }
+  }
   const [error,setError]=useState("");
   const request = useRef({key:"",id:""});
   const statuses:Record<Status,string> = {open:tr("بانتظار الدفع","Awaiting payment"),paid:tr("مدفوعة","Paid"),void:tr("ملغاة","Void")};
@@ -119,6 +132,10 @@ export default function Billing() {
       {row.settledAt && <p>{tr("تاريخ التسوية","Settlement date")} {new Date(row.settledAt).toLocaleDateString(locale)}</p>}
       <p>Zephyx Mail · {tr("رقم الفاتورة","Invoice number")}</p>
       <button className={button} onClick={()=>printInvoice(row.id)}>{tr("طباعة / حفظ PDF","Print / Save PDF")}</button>
+      {row.status==="open" && (!admin || row.email===user?.email) &&
+        <button type="button" className={button} disabled={busy} onClick={()=>void pay(row.id)}>
+          {tr("ادفع الآن","Pay now")}
+        </button>}
       <small dir="ltr">{row.id}</small>
       {admin && row.status==="open" && <div className="flex gap-2">
         <button className={button} disabled={busy} onClick={()=>void close(row,"paid")}>{tr("تأكيد استلام المبلغ","Record payment")}</button>
