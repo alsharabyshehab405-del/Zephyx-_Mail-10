@@ -327,24 +327,58 @@ async function refreshGoogleAccessToken(refreshToken: string): Promise<GoogleTok
   }
 }
 
+// Per-mailbox pacing for the single API replica. Concurrent reads share cooldowns.
+const nextGmailRead = new Map<string, number>();
+
+async function waitForGmailRead(mailbox: string): Promise<void> {
+  for (;;) {
+    const now = Date.now();
+    const wait = (nextGmailRead.get(mailbox) ?? 0) - now;
+    if (wait <= 0) {
+      for (const [key, until] of nextGmailRead) {
+        if (until <= now) nextGmailRead.delete(key);
+      }
+      nextGmailRead.set(mailbox, now + 500);
+      return;
+    }
+    await new Promise(resolve => setTimeout(resolve, Math.min(wait, 60_000)));
+  }
+}
+
 async function gmailApiRequest<T>(
   path: string,
   accessToken: string,
   params?: URLSearchParams,
+  mailbox?: string,
 ): Promise<T> {
   const url = new URL(`${GMAIL_API_ROOT}${path}`);
-  if (params) {
-    url.search = params.toString();
+  if (params) url.search = params.toString();
+
+  for (let attempt = 0; ; attempt++) {
+    if (mailbox) await waitForGmailRead(mailbox);
+    const response = await googleFetch(url, {
+      headers: { authorization: `Bearer ${accessToken}`, accept: "application/json" },
+    });
+    try {
+      return await readJsonResponse<T>(response, "Gmail API request failed");
+    } catch (error) {
+      const minuteQuota = response.status === 403 && error instanceof ExternalApiError &&
+        /units per minute|user rate limit exceeded|rate limit exceeded/i.test(error.message);
+      if (!mailbox || (!minuteQuota && response.status !== 429)) throw error;
+
+      const retryAfter = response.headers.get("retry-after");
+      let delay = minuteQuota ? 60_000 : 2_000 * 2 ** attempt;
+      if (retryAfter) {
+        const minimum = /^\d+$/.test(retryAfter)
+          ? Number(retryAfter) * 1000
+          : Date.parse(retryAfter) - Date.now();
+        if (Number.isFinite(minimum)) delay = Math.max(delay, minimum);
+      }
+      delay += Math.floor(Math.random() * 500);
+      nextGmailRead.set(mailbox, Math.max(nextGmailRead.get(mailbox) ?? 0, Date.now() + delay));
+      if (attempt >= 2 || delay > 90_000) throw error;
+    }
   }
-
-  const response = await googleFetch(url, {
-    headers: {
-      authorization: `Bearer ${accessToken}`,
-      accept: "application/json",
-    },
-  });
-
-  return readJsonResponse<T>(response, "Gmail API request failed");
 }
 
 
@@ -550,7 +584,7 @@ async function requestWithConnection<T>(
 
   try {
     return {
-      data: await gmailApiRequest<T>(path, credentials.accessToken, params),
+      data: await gmailApiRequest<T>(path, credentials.accessToken, params, connection.gmailEmail.toLowerCase()),
       connection: credentials.connection,
     };
   } catch (error) {
@@ -560,7 +594,7 @@ async function requestWithConnection<T>(
 
     credentials = await ensureFreshAccessToken(credentials.connection, true);
     return {
-      data: await gmailApiRequest<T>(path, credentials.accessToken, params),
+      data: await gmailApiRequest<T>(path, credentials.accessToken, params, connection.gmailEmail.toLowerCase()),
       connection: credentials.connection,
     };
   }
@@ -1182,31 +1216,19 @@ async function fetchMessageDetails(
 ): Promise<{ messages: GmailMessage[]; connection: GmailConnection }> {
   let currentConnection = connection;
   const messages: GmailMessage[] = [];
-  const concurrency = 5;
 
-  for (let start = 0; start < ids.length; start += concurrency) {
-    const batch = ids.slice(start, start + concurrency);
-
-    const results = await Promise.all(
-      batch.map(async (id) => {
-        try {
-          const { data, connection: updated } = await requestWithConnection<GmailMessage>(
-            currentConnection,
-            `/messages/${encodeURIComponent(id)}`,
-            new URLSearchParams({ format: "full" }),
-          );
-          currentConnection = updated;
-          return data;
-        } catch (error) {
-          if (error instanceof ExternalApiError && error.upstreamStatus === 404) {
-            return null;
-          }
-          throw error;
-        }
-      }),
-    );
-
-    messages.push(...results.filter((message): message is GmailMessage => message !== null));
+  for (const id of ids) {
+    try {
+      const result = await requestWithConnection<GmailMessage>(
+        currentConnection,
+        `/messages/${encodeURIComponent(id)}`,
+        new URLSearchParams({ format: "full" }),
+      );
+      currentConnection = result.connection;
+      messages.push(result.data);
+    } catch (error) {
+      if (!(error instanceof ExternalApiError && error.upstreamStatus === 404)) throw error;
+    }
   }
 
   return { messages, connection: currentConnection };
