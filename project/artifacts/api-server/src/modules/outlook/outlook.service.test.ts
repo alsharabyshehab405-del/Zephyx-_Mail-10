@@ -140,21 +140,37 @@ it("disconnect is owner-scoped and clears tokens without deleting local copies",
   expect(saved!.encryptedRefreshToken).toBeNull();
   expect(saved!.syncStatus).toBe("revoked");
 });
-it("cannot take over another user's Microsoft mailbox on callback", async () => {
+it("isolates two authorized connections to one mailbox and preserves legacy imports", async () => {
   await account();
-  const fetch = vi
-    .fn()
-    .mockResolvedValueOnce(
-      json({ access_token: "new", refresh_token: "refresh", expires_in: 3600 }),
-    )
-    .mockResolvedValueOnce(json({ id: "external-1", mail: "alice@outlook.com" }));
-  vi.stubGlobal("fetch", fetch);
-  await expect(completeOutlookConnection("bob", "code", "verifier")).rejects.toMatchObject({
-    statusCode: 409,
+  const message = { id: "m1", subject: "Shared inbox" };
+  const token = (access: string) => json({
+    access_token: access, refresh_token: access + "-refresh", expires_in: 3600,
   });
-  const [saved] = await fixture.db.select().from(accounts);
-  expect(saved!.userId).toBe("alice");
-  expect(unseal(saved!.encryptedAccessToken)).toBe("access-old");
+  const profile = () => json({ id: "external-1", mail: "alice@outlook.com" });
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(json({ value: [message] }))
+    .mockResolvedValueOnce(token("bob-access")).mockResolvedValueOnce(profile())
+    .mockResolvedValueOnce(token("alice-access")).mockResolvedValueOnce(profile())
+    .mockResolvedValueOnce(json({ value: [message] }))
+    .mockResolvedValueOnce(json({ value: [message] }));
+  vi.stubGlobal("fetch", fetch);
+  await syncOutlook("alice", "account-1");
+  await completeOutlookConnection("bob", "bob-code", "bob-verifier");
+  const [bob] = (await outlookStatus("bob")).accounts;
+  expect(bob!.id).not.toBe("account-1");
+  const [original] = await fixture.db.select().from(accounts).where(eq(accounts.id, "account-1"));
+  expect(unseal(original!.encryptedAccessToken)).toBe("access-old");
+  await completeOutlookConnection("alice", "alice-code", "alice-verifier");
+  expect((await outlookStatus("alice")).accounts.map(a => a.id)).toEqual(["account-1"]);
+  expect(await syncOutlook("alice", "account-1")).toMatchObject({ imported: 0 });
+  await disconnectOutlook("alice", "account-1");
+  expect((await outlookStatus("bob")).accounts[0]!.syncStatus).toBe("connected");
+  await expect(syncOutlook("alice", bob!.id)).rejects.toMatchObject({ statusCode: 404 });
+  expect(await syncOutlook("bob", bob!.id)).toMatchObject({ imported: 1 });
+  const copies = await fixture.db.select().from(schema.emailsTable);
+  expect(copies.map(m => m.userId).sort()).toEqual(["alice", "bob"]);
+  const [saved] = await fixture.db.select().from(accounts).where(eq(accounts.id, bob!.id));
+  expect(unseal(saved!.encryptedAccessToken)).toBe("bob-access");
 });
 it("saves a new connection encrypted and reconnects it without adding a duplicate", async () => {
   const fetch = vi

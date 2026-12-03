@@ -67,17 +67,28 @@ export async function completeOutlookConnection(userId: string, code: string, ve
     syncStatus: "connected",
     updatedAt: new Date(),
   };
-  // Never transfer a mailbox from another local user during reconnect.
-  const saved = await db
-    .insert(accounts)
-    .values({ userId, provider: "outlook", externalAccountId: profile.id, ...values })
-    .onConflictDoUpdate({
-      target: [accounts.provider, accounts.externalAccountId],
-      set: values,
-      setWhere: eq(accounts.userId, userId),
-    })
-    .returning({ id: accounts.id });
-  if (!saved.length) throw oauthError("This Microsoft mailbox is linked to another user", 409);
+  // Match the encoding in the Outlook connection migration. Hex fields cannot contain ":".
+  const externalAccountId = [
+    "outlook:v1",
+    Buffer.from(userId, "utf8").toString("hex"),
+    Buffer.from(profile.id, "utf8").toString("hex"),
+  ].join(":");
+  await db.transaction(async (tx) => {
+    // Older deployments may have written a raw Graph ID during rollout.
+    // Preserve that owner's local account ID and all imported message references.
+    await tx.update(accounts)
+      .set({ externalAccountId })
+      .where(and(owned(userId), eq(accounts.externalAccountId, profile.id)));
+    const saved = await tx.insert(accounts)
+      .values({ userId, provider: "outlook", externalAccountId, ...values })
+      .onConflictDoUpdate({
+        target: [accounts.provider, accounts.externalAccountId],
+        set: values,
+        setWhere: eq(accounts.userId, userId),
+      })
+      .returning({ id: accounts.id });
+    if (!saved.length) throw oauthError("This Microsoft mailbox is linked to another user", 409);
+  });
 }
 async function freshToken(tx: Tx, account: GmailConnection, force = false) {
   if (!force && account.tokenExpiry && account.tokenExpiry.getTime() > Date.now() + 60_000)
