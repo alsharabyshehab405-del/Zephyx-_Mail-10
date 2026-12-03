@@ -342,17 +342,17 @@ export default function Inbox() {
       try {
         const status = await getGmailStatus();
 
-        const gmailReady = status.configured && status.connected && !status.migrationRequired;
+        const accounts = (status.accounts ?? []).filter(account =>
+          account.syncStatus === "connected" && (accountId === "all" || account.id === accountId)
+        );
+        if (cancelled || !accounts.length) return;
 
-        if (!gmailReady || cancelled) {
-          return;
+        for (const account of accounts) {
+          if (cancelled) return;
+          // Another sync may already be running for this mailbox.
+          await syncGmail(account.id).catch(() => undefined);
         }
-
-        const result = await syncGmail();
-
-        if (cancelled) {
-          return;
-        }
+        if (cancelled) return;
 
         // A sync can update existing Gmail messages without importing a new one.
         // Refresh the UI after every successful sync so label/read/star/folder
@@ -394,7 +394,7 @@ export default function Inbox() {
 
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [queryClient]);
+  }, [accountId, queryClient]);
   // NOVAMAIL_GMAIL_AUTO_SYNC_END
 
   const handleCompose = () => {

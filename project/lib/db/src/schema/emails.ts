@@ -155,8 +155,9 @@ export const emailsTable = pgTable("emails", {
     .notNull()
     .defaultNow(),
 }, (table) => [
-  uniqueIndex("emails_user_gmail_message_unique").on(
+  uniqueIndex("emails_account_gmail_message_unique").on(
     table.userId,
+    table.accountId,
     table.gmailMessageId,
   ),
   index("emails_user_gmail_thread_idx").on(

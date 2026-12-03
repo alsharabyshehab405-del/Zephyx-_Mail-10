@@ -244,7 +244,7 @@ export function createGmailAuthorizationUrl(userId: string): string {
     scope: GMAIL_SCOPE,
     access_type: "offline",
     include_granted_scopes: "true",
-    prompt: "consent",
+    prompt: "consent select_account",
     state: createOAuthState(userId),
   });
 
@@ -782,6 +782,12 @@ export async function completeGmailConnection(code: string, state: string) {
               .limit(1)
           )[0];
 
+    if (!connectedAccount) throw new Error("Connected Gmail account could not be loaded");
+    // Import in the background so a large mailbox does not hold up the OAuth redirect.
+    void syncGmail(oauthState.sub, connectedAccount.id).catch((error: Error & { statusCode?: number }) => {
+      if (error.statusCode !== 409) logger.warn({ errorName: error.name }, "Initial Gmail sync failed");
+    });
+
     // The OAuth tokens are already stored, so a Pub/Sub/watch failure must not be reported as "connection failed".
     // tryStartGmailWatch() logs the failure and returns false instead of throwing.
     const watchStarted = await tryStartGmailWatch(connectedAccount, startGmailWatch, (fields, message) => logger.warn(fields, message));
@@ -1101,46 +1107,31 @@ function parseGmailMessage(message: GmailMessage, gmailEmail: string): ParsedGma
   };
 }
 
-async function listInitialMessageIds(
-  connection: GmailConnection,
-): Promise<{ ids: string[]; connection: GmailConnection }> {
-  const maximum = getPositiveInteger("GMAIL_INITIAL_SYNC_MAX", 100, 500);
-  const ids: string[] = [];
+async function importInitialMailbox(userId: string, connection: GmailConnection) {
+  // Capture history before paging so changes during the import can be replayed.
+  const profile = await requestWithConnection<GmailProfile>(connection, "/profile");
+  const pageSize = getPositiveInteger("GMAIL_INITIAL_SYNC_PAGE_SIZE", 20, 500);
+  let current = profile.connection;
   let pageToken: string | undefined;
-  let currentConnection = connection;
-
-  while (ids.length < maximum) {
-    const params = new URLSearchParams({
-      maxResults: String(Math.min(500, maximum - ids.length)),
-    });
+  let imported = 0;
+  let checked = 0;
+  do {
+    const params = new URLSearchParams({ maxResults: String(pageSize) });
     if (pageToken) params.set("pageToken", pageToken);
-
-    const response = await requestWithConnection<GmailMessageListResponse>(
-      currentConnection,
-      "/messages",
-      params,
-    );
-    currentConnection = response.connection;
-
-    for (const message of response.data.messages ?? []) {
-      if (message.id) ids.push(message.id);
-      if (ids.length >= maximum) break;
-    }
-
-    pageToken = response.data.nextPageToken;
-    if (!pageToken) break;
-  }
-
-  return { ids: Array.from(new Set(ids)), connection: currentConnection };
+    const page = await requestWithConnection<GmailMessageListResponse>(current, "/messages", params);
+    const ids = (page.data.messages ?? []).flatMap(message => message.id ? [message.id] : []);
+    const details = await fetchMessageDetails(page.connection, ids);
+    const batch = await importMessages(userId, current.gmailEmail, details.messages, details.connection);
+    current = batch.connection;
+    imported += batch.imported;
+    checked += ids.length;
+    pageToken = page.data.nextPageToken;
+  } while (pageToken);
+  return { imported, checked, connection: current, historyId: profile.data.historyId ?? null, fullSync: true };
 }
 
-async function listIncrementalMessageIds(
-  connection: GmailConnection,
-): Promise<{ ids: string[]; historyId: string | null; connection: GmailConnection; fullSync: boolean }> {
-  if (!connection.lastHistoryId) {
-    const initial = await listInitialMessageIds(connection);
-    return { ids: initial.ids, historyId: null, connection: initial.connection, fullSync: true };
-  }
+async function importMailboxChanges(userId: string, connection: GmailConnection) {
+  if (!connection.lastHistoryId) return importInitialMailbox(userId, connection);
 
   const ids = new Set<string>();
   let pageToken: string | undefined;
@@ -1195,19 +1186,15 @@ async function listIncrementalMessageIds(
       pageToken = response.data.nextPageToken;
     } while (pageToken);
 
-    return {
-      ids: Array.from(ids),
-      historyId: latestHistoryId,
-      connection: currentConnection,
-      fullSync: false,
-    };
   } catch (error) {
     if (error instanceof ExternalApiError && error.upstreamStatus === 404) {
-      const initial = await listInitialMessageIds(currentConnection);
-      return { ids: initial.ids, historyId: null, connection: initial.connection, fullSync: true };
+      return importInitialMailbox(userId, currentConnection);
     }
     throw error;
   }
+  const details = await fetchMessageDetails(currentConnection, Array.from(ids));
+  const batch = await importMessages(userId, currentConnection.gmailEmail, details.messages, details.connection);
+  return { ...batch, checked: ids.size, historyId: latestHistoryId ?? connection.lastHistoryId, fullSync: false };
 }
 
 async function fetchMessageDetails(
@@ -1234,7 +1221,7 @@ async function fetchMessageDetails(
   return { messages, connection: currentConnection };
 }
 
-async function getRecentThreadCandidates(userId: string): Promise<ThreadCandidate[]> {
+async function getRecentThreadCandidates(userId: string, accountId: string): Promise<ThreadCandidate[]> {
   const rows = await db
     .select({
       id: emailsTable.id,
@@ -1247,14 +1234,14 @@ async function getRecentThreadCandidates(userId: string): Promise<ThreadCandidat
       createdAt: emailsTable.createdAt,
     })
     .from(emailsTable)
-    .where(eq(emailsTable.userId, userId))
+    .where(and(eq(emailsTable.userId, userId), eq(emailsTable.accountId, accountId)))
     .orderBy(desc(emailsTable.createdAt))
     .limit(200);
 
   return rows;
 }
 
-async function findLatestGmailThreadMessage(userId: string, gmailThreadId: string) {
+async function findLatestGmailThreadMessage(userId: string, accountId: string, gmailThreadId: string) {
   const [row] = await db
     .select({
       id: emailsTable.id,
@@ -1264,6 +1251,7 @@ async function findLatestGmailThreadMessage(userId: string, gmailThreadId: strin
     .where(
       and(
         eq(emailsTable.userId, userId),
+        eq(emailsTable.accountId, accountId),
         eq(emailsTable.gmailThreadId, gmailThreadId),
       ),
     )
@@ -1357,7 +1345,7 @@ async function importMessages(
   const parsed = messages
     .map((message) => parseGmailMessage(message, gmailEmail))
     .sort((first, second) => first.sentAt.getTime() - second.sentAt.getTime());
-  const candidates = await getRecentThreadCandidates(userId);
+  const candidates = await getRecentThreadCandidates(userId, connection.id);
   let imported = 0;
   let currentConnection = connection;
 
@@ -1368,12 +1356,13 @@ async function importMessages(
       currentConnection,
     );
     currentConnection = storedAttachments.connection;
-    let threadId = message.gmailThreadId ? `gmail:${message.gmailThreadId}` : null;
+    let threadId = message.gmailThreadId ? `gmail:${connection.id}:${message.gmailThreadId}` : null;
     let replyToId: string | null = null;
 
     if (message.gmailThreadId) {
       const existingThreadMessage = await findLatestGmailThreadMessage(
         userId,
+        connection.id,
         message.gmailThreadId,
       );
       if (existingThreadMessage) {
@@ -1431,7 +1420,7 @@ async function importMessages(
         createdAt: message.sentAt,
       })
       .onConflictDoNothing({
-        target: [emailsTable.userId, emailsTable.gmailMessageId],
+        target: [emailsTable.userId, emailsTable.accountId, emailsTable.gmailMessageId],
       })
       .returning();
 
@@ -1479,6 +1468,7 @@ async function importMessages(
           .where(
             and(
               eq(emailsTable.userId, userId),
+              eq(emailsTable.accountId, connection.id),
               eq(emailsTable.gmailMessageId, message.gmailMessageId),
             ),
           );
@@ -1491,61 +1481,34 @@ async function importMessages(
 }
 
 export async function syncGmail(userId: string, accountId?: string) {
-  if (!gmailSyncLock.acquire(userId, accountId)) {
-    throw Object.assign(new Error("A Gmail sync is already running"), {
-      statusCode: 409,
-    });
+  const connection = await getConnection(userId, accountId).catch(error => {
+    if (databaseSchemaMissing(error)) throw migrationRequiredError();
+    throw error;
+  });
+  if (!connection) {
+    throw Object.assign(new Error("Connect a Gmail account before syncing"), { statusCode: 400 });
+  }
+  if (!gmailSyncLock.acquire(userId, connection.id)) {
+    throw Object.assign(new Error("A Gmail sync is already running"), { statusCode: 409 });
   }
 
   try {
-    let connection: GmailConnection | null;
-    try {
-      connection = await getConnection(userId, accountId);
-    } catch (error) {
-      if (databaseSchemaMissing(error)) throw migrationRequiredError();
-      throw error;
-    }
-
-    if (!connection) {
-      throw Object.assign(new Error("Connect a Gmail account before syncing"), {
-        statusCode: 400,
-      });
-    }
-
-    const listed = await listIncrementalMessageIds(connection);
-    connection = listed.connection;
-
-    // History IDs may refer to existing messages whose Gmail labels changed.
-    // Always refetch every changed message so read/star/folder/label state stays current.
-    const details = await fetchMessageDetails(connection, listed.ids);
-    connection = details.connection;
-    const importResult = await importMessages(
-      userId,
-      connection.gmailEmail,
-      details.messages,
-      connection,
-    );
-    connection = importResult.connection;
-
-    const profileResponse = await requestWithConnection<GmailProfile>(connection, "/profile");
-    connection = profileResponse.connection;
-    const latestHistoryId =
-      profileResponse.data.historyId ?? listed.historyId ?? connection.lastHistoryId;
+    const result = await importMailboxChanges(userId, connection);
     const syncedAt = new Date();
 
     await db
       .update(gmailConnectionsTable)
       .set({
-        lastHistoryId: latestHistoryId,
+        lastHistoryId: result.historyId,
         lastSyncedAt: syncedAt,
         updatedAt: syncedAt,
       })
       .where(eq(gmailConnectionsTable.id, connection.id));
 
     return {
-      imported: importResult.imported,
-      checked: listed.ids.length,
-      fullSync: listed.fullSync,
+      imported: result.imported,
+      checked: result.checked,
+      fullSync: result.fullSync,
       email: connection.gmailEmail,
       lastSyncedAt: syncedAt.toISOString(),
     };
@@ -1560,7 +1523,7 @@ export async function syncGmail(userId: string, accountId?: string) {
     );
     throw error;
   } finally {
-    gmailSyncLock.release(userId, accountId);
+    gmailSyncLock.release(userId, connection.id);
   }
 }
 

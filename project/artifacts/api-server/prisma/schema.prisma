@@ -223,7 +223,7 @@ model Email {
   securityReports  EmailSecurityReport[]
   emailSecurityFeedback EmailSecurityFeedback[]
   categoryFeedback EmailCategoryFeedback[]
-  @@unique([userId, gmailMessageId], map: "emails_user_gmail_message_unique")
+  @@unique([userId, accountId, gmailMessageId], map: "emails_account_gmail_message_unique")
 
   @@index([userId, gmailThreadId], map: "emails_user_gmail_thread_idx")
   @@index([userId, accountId, createdAt], map: "emails_user_account_created_idx")

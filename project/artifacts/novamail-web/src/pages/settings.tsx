@@ -204,6 +204,7 @@ export default function Settings() {
         title: t("gmail.connectedTitle"),
         description: t("gmail.connectedDescription"),
       });
+      void queryClient.invalidateQueries({ queryKey: ["productivity-accounts"] });
       void queryClient.invalidateQueries({ queryKey: ["gmail-status"] });
     } else {
       const reasonKey = reason ? `gmail.error.${reason}` : "gmail.connectionFailed";
@@ -241,6 +242,7 @@ export default function Settings() {
   const gmailSyncMutation = useMutation({
     mutationFn: syncGmail,
     onSuccess: (result) => {
+      void queryClient.invalidateQueries({ queryKey: ["productivity-accounts"] });
       void queryClient.invalidateQueries({ queryKey: ["gmail-status"] });
       void queryClient.invalidateQueries({ queryKey: getListEmailsQueryKey() });
       void queryClient.invalidateQueries({ queryKey: getGetInboxStatsQueryKey() });
@@ -263,6 +265,7 @@ export default function Settings() {
   const gmailDisconnectMutation = useMutation({
     mutationFn: disconnectGmail,
     onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["productivity-accounts"] });
       void queryClient.invalidateQueries({ queryKey: ["gmail-status"] });
       toast({ title: t("gmail.disconnectedTitle") });
     },
@@ -633,50 +636,48 @@ export default function Settings() {
                   {t("gmail.notConfiguredDescription")}
                 </p>
               </div>
-            ) : gmailStatusQuery.data.connected ? (
-              <div className="flex flex-col gap-4 rounded-lg border p-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex min-w-0 items-start gap-3">
-                  <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-500" />
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="font-medium">{t("gmail.connected")}</p>
-                      <Badge variant="secondary">{t("gmail.readOnly")}</Badge>
-                    </div>
-                    <p className="truncate text-sm text-muted-foreground">
-                      {gmailStatusQuery.data.email}
-                    </p>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      {t("gmail.lastSync")}: {formatSessionDate(gmailStatusQuery.data.lastSyncedAt, locale)}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex flex-col gap-2 sm:flex-row">
-                  <Button
-                    variant="outline"
-                    disabled={gmailSyncMutation.isPending || gmailDisconnectMutation.isPending}
-                    onClick={() => gmailSyncMutation.mutate()}
-                  >
-                    <RefreshCw className="mr-2 h-4 w-4 rtl:ml-2 rtl:mr-0" />
-                    {gmailSyncMutation.isPending ? t("gmail.syncing") : t("gmail.syncNow")}
-                  </Button>
-                  <Button
-                    variant="destructive"
-                    disabled={gmailDisconnectMutation.isPending || gmailSyncMutation.isPending}
-                    onClick={() => gmailDisconnectMutation.mutate()}
-                  >
-                    <Unplug className="mr-2 h-4 w-4 rtl:ml-2 rtl:mr-0" />
-                    {t("gmail.disconnect")}
-                  </Button>
-                </div>
-              </div>
             ) : (
-              <div className="flex flex-col gap-4 rounded-lg border p-4 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <p className="font-medium">{t("gmail.notConnected")}</p>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    {t("gmail.connectDescription")}
-                  </p>
-                </div>
+              <div className="space-y-3">
+                {gmailStatusQuery.data.accounts?.map(account => (
+                  <div key={account.id} className="flex flex-col gap-4 rounded-lg border p-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex min-w-0 items-start gap-3">
+                      <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-500" />
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="font-medium">{t(account.syncStatus === "connected" ? "gmail.connected" : "gmail.notConnected")}</p>
+                          {account.scopes?.split(/\s+/).includes("https://www.googleapis.com/auth/gmail.readonly") &&
+                            !account.scopes.includes("https://www.googleapis.com/auth/gmail.modify") && (
+                              <Badge variant="secondary">{t("gmail.readOnly")}</Badge>
+                            )}
+                        </div>
+                        <p className="truncate text-sm text-muted-foreground">
+                          {account.emailAddress}
+                        </p>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {t("gmail.lastSync")}: {formatSessionDate(account.lastSyncedAt, locale)}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      <Button
+                        variant="outline"
+                        disabled={gmailSyncMutation.isPending || gmailDisconnectMutation.isPending}
+                        onClick={() => gmailSyncMutation.mutate(account.id)}
+                      >
+                        <RefreshCw className="mr-2 h-4 w-4 rtl:ml-2 rtl:mr-0" />
+                        {gmailSyncMutation.isPending && gmailSyncMutation.variables === account.id ? t("gmail.syncing") : t("gmail.syncNow")}
+                      </Button>
+                      <Button
+                        variant="destructive"
+                        disabled={gmailDisconnectMutation.isPending || gmailSyncMutation.isPending}
+                        onClick={() => gmailDisconnectMutation.mutate(account.id)}
+                      >
+                        <Unplug className="mr-2 h-4 w-4 rtl:ml-2 rtl:mr-0" />
+                        {t("gmail.disconnect")}
+                      </Button>
+                    </div>
+                  </div>
+                ))}
                 <Button
                   disabled={gmailConnectMutation.isPending}
                   onClick={() => gmailConnectMutation.mutate()}

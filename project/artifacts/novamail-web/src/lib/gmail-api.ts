@@ -1,6 +1,13 @@
 import { customFetch } from "@workspace/api-client-react";
 
 export type GmailStatus = {
+  accounts?: Array<{
+    id: string;
+    emailAddress: string;
+    scopes: string | null;
+    syncStatus: string;
+    lastSyncedAt: string | null;
+  }>;
   configured: boolean;
   connected: boolean;
   migrationRequired: boolean;
@@ -35,16 +42,16 @@ export function createGmailConnectUrl(): Promise<GmailConnectResponse> {
   });
 }
 
-export function syncGmail(): Promise<GmailSyncResponse> {
+export function syncGmail(accountId: string): Promise<GmailSyncResponse> {
   return customFetch<GmailSyncResponse>("/api/gmail/sync", {
     method: "POST",
     responseType: "json",
-    body: JSON.stringify({}),
+    body: JSON.stringify({ accountId }),
   });
 }
 
-export function disconnectGmail(): Promise<null> {
-  return customFetch<null>("/api/gmail/connection", {
+export function disconnectGmail(accountId: string): Promise<null> {
+  return customFetch<null>(`/api/gmail/connection?accountId=${encodeURIComponent(accountId)}`, {
     method: "DELETE",
     responseType: "auto",
   });
