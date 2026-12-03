@@ -36,11 +36,17 @@ export function planRouter() {
     const order=z.string().uuid().safeParse(req.body?.id);
     if(!id.success||!order.success){res.sendStatus(400);return;}
     const actor=(req as AuthenticatedRequest).user.sub;
-    const rows=await prisma.$queryRaw<{id:string}[]>`INSERT INTO zephyx_invoices
+    const rows=await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM users WHERE id=${actor} FOR UPDATE`;
+      const current=await tx.$queryRaw<{id:string}[]>`SELECT id FROM zephyx_auto_renew
+        WHERE customer_id=${actor} AND state NOT IN ('expired','canceled','incomplete_expired')`;
+      if(current.length) return [];
+      return tx.$queryRaw<{id:string}[]>`INSERT INTO zephyx_invoices
       (id,plan_id,customer_id,issued_by,description,currency,amount_minor,term_months)
       SELECT ${order.data}::uuid,id,${actor},${actor},name,currency,amount_minor,months
       FROM zephyx_plans WHERE id=${id.data}::uuid AND available
       ON CONFLICT DO NOTHING RETURNING id`;
+    });
     if(rows.length){res.status(201).json(rows[0]);return;}
     const existing=await prisma.$queryRaw<{id:string}[]>`SELECT id FROM zephyx_invoices WHERE
        customer_id=${actor} AND plan_id=${id.data}::uuid AND (id=${order.data}::uuid OR status='open') LIMIT 1`;
