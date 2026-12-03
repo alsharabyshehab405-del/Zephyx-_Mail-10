@@ -42,7 +42,13 @@ export async function microsoftOAuthCallback(req: Request, res: Response) {
   }
   try {
     if (typeof req.query.state !== "string" || typeof cookie !== "string")
-      throw new Error("Missing OAuth state");
+      {
+        console.warn("OUTLOOK_STATE_CHECK", {
+          hasQueryState: typeof req.query.state === "string",
+          hasOAuthCookie: typeof cookie === "string",
+        });
+        throw new Error("Missing OAuth state");
+      }
     const state = verifyAuthorization(cookie, req.query.state);
     if (req.query.error || typeof req.query.code !== "string")
       throw new Error("Microsoft authorization denied");
