@@ -100,8 +100,8 @@ export function OutlookSettings() {
         <CardTitle>Microsoft / Outlook</CardTitle>
         <CardDescription>
           {ar
-            ? "استيراد أحدث 50 رسالة من الوارد كنسخ محلية. التعديلات هنا لا تغيّر Outlook. الإرسال والمرفقات والمزامنة التلقائية غير مدعومة بهذا الربط."
-            : "Import the latest 50 inbox messages as local copies. Local changes do not change Outlook. Sending, attachments and automatic sync are not supported by this connection."}
+            ? "تُستورد رسائل الوارد تلقائيًا على دفعات، ثم يُفحص الوارد كل خمس دقائق. التعديلات محلية. الإرسال والمرفقات غير مدعومين."
+            : "Your inbox imports automatically in batches, then checks for new mail every five minutes. Edits are local. Sending and attachments are unavailable."}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">

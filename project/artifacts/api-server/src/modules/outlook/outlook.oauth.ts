@@ -197,7 +197,12 @@ export async function graphRequest<T>(path: string, token: string): Promise<T> {
     },
     { label: "Microsoft Graph" },
   );
-  if (!response.ok)
-    throw oauthError("Microsoft mailbox request failed", response.status === 401 ? 401 : 502);
+  if (!response.ok) {
+    const retrySeconds = Number(response.headers.get("Retry-After"));
+    throw Object.assign(oauthError("Microsoft mailbox request failed", response.status === 401 ? 401 : 502), {
+      graphStatus: response.status,
+      retryMs: Number.isFinite(retrySeconds) && retrySeconds > 0 ? retrySeconds * 1000 : 0,
+    });
+  }
   return (await response.json()) as T;
 }

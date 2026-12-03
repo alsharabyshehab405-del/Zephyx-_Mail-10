@@ -408,6 +408,8 @@ model GmailConnection {
   tokenExpiry           DateTime? @map("token_expiry") @db.Timestamptz(6)
   scope                  String?
   tokenType              String?   @map("token_type") @db.VarChar(50)
+  outlookSyncCursor      String?   @map("outlook_sync_cursor")
+  outlookSyncDueAt       DateTime? @map("outlook_sync_due_at") @db.Timestamptz(6)
   lastHistoryId          String?   @map("last_history_id")
   lastSyncedAt           DateTime? @map("last_synced_at") @db.Timestamptz(6)
   createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -421,6 +423,7 @@ model GmailConnection {
   threatAnalyses       EmailThreatAnalysis[]
 
   @@unique([provider, externalAccountId], map: "gmail_connections_provider_external_unique")
+  @@index([provider, syncStatus, outlookSyncDueAt], map: "gmail_connections_sync_due_idx")
   @@index([userId], map: "gmail_connections_user_idx")
   @@map("gmail_connections")
 }

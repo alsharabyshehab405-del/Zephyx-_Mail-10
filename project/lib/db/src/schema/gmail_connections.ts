@@ -42,6 +42,8 @@ export const gmailConnectionsTable = pgTable("gmail_connections", {
     length: 50,
   }),
 
+  outlookSyncCursor: text("outlook_sync_cursor"),
+  outlookSyncDueAt: timestamp("outlook_sync_due_at", { withTimezone: true }),
   lastHistoryId: text("last_history_id"),
 
   lastSyncedAt: timestamp("last_synced_at", {
@@ -61,6 +63,7 @@ export const gmailConnectionsTable = pgTable("gmail_connections", {
     .defaultNow(),
 }, (table) => [
   uniqueIndex("gmail_connections_provider_external_unique").on(table.provider, table.externalAccountId),
+  index("gmail_connections_sync_due_idx").on(table.provider, table.syncStatus, table.outlookSyncDueAt),
   index("gmail_connections_user_idx").on(table.userId),
 ]);
 

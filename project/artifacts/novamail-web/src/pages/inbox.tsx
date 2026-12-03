@@ -308,7 +308,9 @@ export default function Inbox() {
     accountId: accountId === "all" ? undefined : accountId,
   } as Parameters<typeof useListEmails>[0] & { accountId?: string };
 
-  const { data: emailsData, isLoading: emailsLoading } = useListEmails(queryParams as Parameters<typeof useListEmails>[0]);
+  const { data: emailsData, isLoading: emailsLoading } = useListEmails(queryParams, {
+    query: { queryKey: getListEmailsQueryKey(queryParams), refetchInterval: 30_000 },
+  });
 
   const previousAccountId = useRef(accountId);
   useEffect(() => {

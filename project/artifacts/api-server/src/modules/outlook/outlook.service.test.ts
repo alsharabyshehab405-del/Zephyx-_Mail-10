@@ -19,6 +19,7 @@ import {
   disconnectOutlook,
   outlookStatus,
   syncOutlook,
+  syncDueOutlookPage,
 } from "./outlook.service.js";
 import { seal, unseal } from "./outlook.oauth.js";
 const accounts = schema.gmailConnectionsTable;
@@ -69,6 +70,7 @@ async function account(provider = "outlook", expired = false) {
     .returning();
   return row!;
 }
+const deltaLink = "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?token=delta";
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
 it("rejects cross-user and Gmail-account sync before making network requests", async () => {
   const fetch = vi.fn();
@@ -85,6 +87,7 @@ it("imports safely, deduplicates, and preserves edits without using Gmail ids", 
     vi.fn(() =>
       Promise.resolve(
         json({
+          "@odata.deltaLink": deltaLink,
           value: [
             {
               id: "m1",
@@ -148,11 +151,11 @@ it("isolates two authorized connections to one mailbox and preserves legacy impo
   });
   const profile = () => json({ id: "external-1", mail: "alice@outlook.com" });
   const fetch = vi.fn()
-    .mockResolvedValueOnce(json({ value: [message] }))
+    .mockResolvedValueOnce(json({ value: [message], "@odata.deltaLink": deltaLink }))
     .mockResolvedValueOnce(token("bob-access")).mockResolvedValueOnce(profile())
     .mockResolvedValueOnce(token("alice-access")).mockResolvedValueOnce(profile())
-    .mockResolvedValueOnce(json({ value: [message] }))
-    .mockResolvedValueOnce(json({ value: [message] }));
+    .mockResolvedValueOnce(json({ value: [message], "@odata.deltaLink": deltaLink }))
+    .mockResolvedValueOnce(json({ value: [message], "@odata.deltaLink": deltaLink }));
   vi.stubGlobal("fetch", fetch);
   await syncOutlook("alice", "account-1");
   await completeOutlookConnection("bob", "bob-code", "bob-verifier");
@@ -201,3 +204,27 @@ it("keeps a connection usable after a temporary Microsoft token endpoint failure
   await expect(syncOutlook("alice", "account-1")).rejects.toMatchObject({ statusCode: 502 });
   expect((await outlookStatus("alice")).accounts[0]!.syncStatus).toBe("connected");
 });
+
+it("continues past 1000 messages, resumes the saved cursor and skips a disconnected account", async () => {
+  await account();
+  const fetch = vi.fn(async (url: URL) => {
+    const page = Number(url.searchParams.get("page") ?? 0);
+    const value = Array.from({ length: page === 20 ? 1 : 50 }, (_, i) => ({ id: String(page * 50 + i) }));
+    return json(page === 20 ? { value, "@odata.deltaLink": deltaLink } : {
+      value, "@odata.nextLink": deltaLink + "&page=" + (page + 1),
+    });
+  });
+  vi.stubGlobal("fetch", fetch);
+  for (let page = 0; page <= 20; page++) {
+    expect(await syncDueOutlookPage()).toMatchObject({ imported: page === 20 ? 1 : 50 });
+  }
+  expect(await syncDueOutlookPage()).toBeNull();
+  vi.stubGlobal("fetch", vi.fn(async (url: URL) => {
+    expect(url.href).toBe(deltaLink);
+    return json({ value: [{ id: "new" }], "@odata.deltaLink": deltaLink });
+  }));
+  expect(await syncOutlook("alice", "account-1")).toMatchObject({ imported: 1 });
+  await disconnectOutlook("alice", "account-1");
+  await fixture.db.update(accounts).set({ outlookSyncDueAt: null });
+  expect(await syncDueOutlookPage()).toBeNull();
+}, 60_000);

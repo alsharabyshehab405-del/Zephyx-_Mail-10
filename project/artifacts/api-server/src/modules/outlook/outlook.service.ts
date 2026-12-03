@@ -1,6 +1,6 @@
 import { notifyIncoming } from "../notifications/incoming.js";
 import { createHash } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
 import {
   db,
   gmailConnectionsTable as accounts,
@@ -55,6 +55,7 @@ export async function completeOutlookConnection(userId: string, code: string, ve
   if (!profile.id || !email.includes("@") || email.length > 255 || !tokens.refresh_token)
     throw oauthError("Microsoft did not return a mailbox and offline access", 502);
   const values = {
+    outlookSyncDueAt: new Date(),
     emailAddress: email,
     gmailEmail: email,
     displayName: profile.displayName?.slice(0, 255) ?? email,
@@ -175,16 +176,38 @@ export function importedMessage(userId: string, accountId: string, message: Outl
     createdAt: Number.isNaN(received.getTime()) ? new Date() : received,
   };
 }
+const POLL_MS = 5 * 60_000;
+
+type DeltaPage = {
+  value: (OutlookMessage & { "@removed"?: unknown })[];
+  "@odata.nextLink"?: string;
+  "@odata.deltaLink"?: string;
+};
+
 export async function syncOutlook(userId: string, accountId: string) {
-  // Row lock serializes refresh-token rotation across instances and disconnects.
-  // Commit rotated tokens even when Graph fails; otherwise the old refresh token could be reused.
+  const result = await syncPage({ userId, accountId });
+  if (!result) throw oauthError("Microsoft account not found", 404);
+  return result;
+}
+
+// A transaction claims one page. Other replicas skip its locked account.
+export async function syncDueOutlookPage() {
+  return syncPage();
+}
+
+async function syncPage(manual?: { userId: string; accountId: string }) {
   const result = await db.transaction(async (tx) => {
-    const [account] = await tx
-      .select()
-      .from(accounts)
-      .where(owned(userId, accountId))
-      .for("update");
-    if (!account) throw oauthError("Microsoft account not found", 404);
+    const selector = manual ? owned(manual.userId, manual.accountId) : and(
+      eq(accounts.provider, "outlook"), eq(accounts.syncStatus, "connected"),
+      or(isNull(accounts.outlookSyncDueAt), lte(accounts.outlookSyncDueAt, new Date())),
+    );
+    const [account] = await tx.select().from(accounts).where(selector)
+      .orderBy(sql`${accounts.outlookSyncDueAt} asc nulls first`, accounts.id)
+      .limit(1).for("update", manual ? {} : { skipLocked: true });
+    if (!account) return null;
+    if (account.syncStatus !== "connected") throw oauthError("Reconnect Microsoft account", 401);
+    const userId = account.userId;
+    const accountId = account.id;
     try {
       let token = await freshToken(tx, account);
       const params = new URLSearchParams({
@@ -193,8 +216,8 @@ export async function syncOutlook(userId: string, accountId: string) {
         $select:
           "id,subject,from,toRecipients,ccRecipients,body,bodyPreview,receivedDateTime,internetMessageId,isRead,flag,hasAttachments,conversationId,importance",
       });
-      const path = `me/mailFolders/inbox/messages?${params}`;
-      let page: { value: OutlookMessage[] };
+      const path = account.outlookSyncCursor ?? `me/mailFolders/inbox/messages/delta?${params}`;
+      let page: DeltaPage;
       try {
         page = await graphRequest(path, token);
       } catch (error) {
@@ -204,9 +227,14 @@ export async function syncOutlook(userId: string, accountId: string) {
         page = await graphRequest(path, token);
       }
       if (!Array.isArray(page.value)) throw oauthError("Invalid Microsoft mailbox response", 502);
+      const next = page["@odata.nextLink"];
+      const cursor = next ?? page["@odata.deltaLink"];
+      if (typeof cursor !== "string" || !cursor)
+        throw oauthError("Missing Microsoft sync cursor", 502);
       const fresh: (typeof emailsTable.$inferSelect)[] = [];
       let imported = 0;
-      for (const message of page.value.slice(0, 50)) {
+      for (const message of page.value) {
+        if (message["@removed"]) continue;
         // Imported copies remain local: subsequent sync never overwrites local edits or calls Gmail.
         const inserted = await tx
           .insert(emailsTable)
@@ -218,18 +246,26 @@ export async function syncOutlook(userId: string, accountId: string) {
       }
       await tx
         .update(accounts)
-        .set({ lastSyncedAt: new Date(), updatedAt: new Date() })
+        .set({
+          outlookSyncCursor: cursor,
+          outlookSyncDueAt: new Date(Date.now() + (next ? 0 : POLL_MS)),
+          lastSyncedAt: next ? account.lastSyncedAt : new Date(),
+          updatedAt: new Date(),
+        })
         .where(owned(userId, accountId));
-      return { fresh, address: account.emailAddress, imported, checked: Math.min(page.value.length, 50) };
+      return { fresh, address: account.emailAddress, imported, checked: page.value.length };
     } catch (error) {
-      if ((error as { statusCode?: number }).statusCode === 401)
-        await tx
-          .update(accounts)
-          .set({ syncStatus: "revoked", updatedAt: new Date() })
-          .where(owned(userId, accountId));
+      const failure = error as { graphStatus?: number; retryMs?: number; statusCode?: number };
+      await tx.update(accounts).set({
+        outlookSyncDueAt: new Date(Date.now() + Math.max(POLL_MS, failure.retryMs ?? 0)),
+        ...(failure.graphStatus === 410 ? { outlookSyncCursor: null, lastSyncedAt: null } : {}),
+        ...(failure.statusCode === 401 ? { syncStatus: "revoked" } : {}),
+        updatedAt: new Date(),
+      }).where(owned(userId, accountId));
       return { error };
     }
   });
+  if (!result) return null;
   if ("error" in result) throw result.error;
   for (const email of result.fresh) await notifyIncoming(email, result.address);
   return { imported: result.imported, checked: result.checked };

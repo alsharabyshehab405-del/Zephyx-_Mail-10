@@ -4,6 +4,9 @@ import { logger } from "./lib/logger.js";
 import { validateProductionSecrets } from "./lib/production-config.js";
 import { loadSmtpTimeouts, validateTimeoutRelationship } from "./lib/runtime-timeouts.js";
 
+import { isOutlookConfigured } from "./modules/outlook/outlook.oauth.js";
+import { syncDueOutlookPage } from "./modules/outlook/outlook.service.js";
+
 validateProductionSecrets();
 validateTimeoutRelationship(loadSmtpTimeouts(), Number(process.env.JOB_TIMEOUT_MS ?? 120_000));
 
@@ -20,9 +23,27 @@ const server = app.listen(port, "0.0.0.0", (err?: Error) => {
 });
 
 let shuttingDown = false;
+let syncTimer: ReturnType<typeof setTimeout> | undefined;
+let activeSync: Promise<void> | undefined;
+async function pollOutlook() {
+  let delay = 5000;
+  try {
+    if (await syncDueOutlookPage()) delay = 100;
+  } catch {
+    logger.warn("Outlook background sync will retry");
+  } finally {
+    if (!shuttingDown) syncTimer = setTimeout(startSync, delay);
+  }
+}
+function startSync() {
+  activeSync = pollOutlook();
+}
+if (isOutlookConfigured()) startSync();
+
 async function gracefulShutdown(signal: string): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
+  clearTimeout(syncTimer);
   logger.info({ signal }, "Graceful shutdown started");
   const forceExit = setTimeout(() => {
     logger.error("Graceful shutdown timed out");
@@ -32,6 +53,7 @@ async function gracefulShutdown(signal: string): Promise<void> {
   server.close(async (error) => {
     if (error) logger.error({ err: error }, "HTTP server close failed");
     try {
+      await activeSync;
       await pool.end();
       clearTimeout(forceExit);
       process.exit(error ? 1 : 0);
