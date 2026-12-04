@@ -1,4 +1,5 @@
 import express, { type Express } from "express";
+import { registerRecurring, handleRecurring } from "./recurring.js";
 import Stripe from "stripe";
 import { z } from "zod";
 import { prisma } from "../../lib/prisma.js";
@@ -15,7 +16,7 @@ type Invoice = { id: string; description: string; currency: string; amount_minor
   status: string; stripe_session: string | null; customer_id: string };
 
 const zero = new Set("BIF CLP DJF GNF JPY KMF KRW MGA PYG RWF VND VUV XAF XOF XPF".split(" "));
-function stripeAmount(row: Invoice) {
+function stripeAmount(row: Pick<Invoice,"currency"|"amount_minor">) {
   const c = row.currency;
   const digits = zero.has(c) ? 0 : ["BHD","JOD","KWD","OMR","TND"].includes(c) ? 3 : 2;
   const scale = units[c];
@@ -37,6 +38,7 @@ export async function expireForManualSettlement(sessionId: string) {
 }
 
 export function registerCheckout(app: Express) {
+  registerRecurring(app, client, stripeAmount);
   app.post("/api/payments/checkout", requireAuth, async (req, res) => {
     const parsed = z.string().uuid().safeParse(req.body?.invoiceId);
     if (!parsed.success) { res.sendStatus(400); return; }
@@ -84,6 +86,9 @@ export function registerStripeWebhook(app: Express) {
     try {
       event = client().webhooks.constructEvent(req.body, req.get("stripe-signature") || "", secret);
     } catch { res.sendStatus(400); return; }
+    try {
+      if (await handleRecurring(client(), event)) { res.sendStatus(200); return; }
+    } catch { console.error("Stripe recurring settlement", event.id); res.sendStatus(500); return; }
     if (event.type !== "checkout.session.completed") { res.sendStatus(200); return; }
     const session = event.data.object;
     const id = session.metadata?.zephyxInvoice;

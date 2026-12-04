@@ -16,6 +16,16 @@ export function BillingPlans({admin,userId,ar,onChange}:{admin:boolean;userId:st
   const plans=useQuery({queryKey:["plans",userId],queryFn:()=>featureRequest<Plan[]>(path)});
   const mine=useQuery({queryKey:["plan-periods",userId],queryFn:()=>featureRequest<Period[]>(path+"/mine")});
   const report=useQuery({queryKey:["invoice-summary",userId,admin],enabled:admin,queryFn:()=>featureRequest<Summary[]>(path+"/report")});
+  const recurring=useQuery({queryKey:["billing-recurring",userId],
+    queryFn:()=>featureRequest<{state:string|null;manage:boolean}>("/payments/recurring"),
+    refetchInterval:query=>query.state.data?.state==="pending"?10000:false});
+  const enrolled=Boolean(recurring.data?.state && recurring.data.state!=="pending");
+  async function openCheckout(route:string,planId?:string){
+    await run(async()=>{
+      const result=await featureRequest<{url:string}>(route,{method:"POST",body:JSON.stringify({planId})});
+      window.location.assign(result.url);
+    });
+  }
   const phases:Record<string,string>={pending:t("بانتظار الدفع","Awaiting payment"),active:t("نشط","Active"),scheduled:t("مجدول","Scheduled"),expired:t("منتهٍ","Expired"),paid:t("مدفوعة","Paid"),open:t("مفتوحة","Open"),void:t("ملغاة","Void")};
   function money(raw:string,code:string){
     const digits=units[code]??2;
@@ -56,12 +66,24 @@ export function BillingPlans({admin,userId,ar,onChange}:{admin:boolean;userId:st
       <button className={control} disabled={busy}>{t("نشر الباقة","Publish plan")}</button>
     </form>}
     {plans.data?.length===0&&<p>{t("لا توجد باقات منشورة.","No published plans.")}</p>}
+    {recurring.data?.manage&&<div>
+      <button className={control} disabled={busy} onClick={()=>void openCheckout("/payments/portal")}>
+        {t("إدارة الاشتراك ووسيلة الدفع","Manage subscription and payment method")}</button>
+      {["past_due","unpaid","incomplete"].includes(recurring.data.state??"")&&
+        <p>{t("تعذّر تأكيد الدفعة. راجع وسيلة الدفع.","Payment needs attention. Review your payment method.")}</p>}
+      {recurring.data.state==="ending"&&<p>{t("سينتهي الاشتراك بنهاية الفترة المدفوعة.","Subscription ends after the paid period.")}</p>}
+    </div>}
+    {recurring.data?.state==="pending"&&<button className={control} disabled={busy} onClick={()=>void run(async()=>{
+      await featureRequest("/payments/recurring/pending",{method:"DELETE"});await recurring.refetch();
+    })}>{t("إلغاء طلب التجديد التلقائي المعلّق","Cancel pending automatic checkout")}</button>}
     {plans.data?.map(p=><div key={p.id} className="flex flex-wrap items-center gap-3 rounded-lg border p-3">
       <strong>{p.name}</strong><bdi>{money(String(p.amountMinor),p.currency)}</bdi>
       <span>{p.months===1?t("شهري","Monthly"):t("سنوي","Annual")}</span>
-      <button className={control} disabled={busy} onClick={()=>void run(async()=>{
+      <button className={control} disabled={busy||enrolled} onClick={()=>void openCheckout("/payments/recurring",p.id)}>
+        {t("اشتراك بتجديد تلقائي","Subscribe with automatic renewal")}</button>
+      <button className={control} disabled={busy||Boolean(recurring.data?.state)} onClick={()=>void run(async()=>{
         await featureRequest(path+"/"+p.id+"/order",{method:"POST",body:JSON.stringify({id:crypto.randomUUID()})});
-      })}>{t("طلب فاتورة الاشتراك","Request subscription invoice")}</button>
+      })}>{t("دفع يدوي لفترة واحدة","Pay manually for one term")}</button>
       {admin&&<button disabled={busy} onClick={()=>{if(window.confirm(t("إيقاف عرض هذه الباقة؟","Archive this plan?")))void run(async()=>{await featureRequest(path+"/"+p.id+"/archive",{method:"PATCH"});});}}>{t("أرشفة","Archive")}</button>}
     </div>)}
     {mine.data?.map(p=><p key={p.id}>{p.description} · {phases[p.phase]} {p.start&&<bdi>{p.start} → {p.finish}</bdi>}</p>)}
