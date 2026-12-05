@@ -3,8 +3,9 @@
  *
  * Selection:
  *   NODE_ENV=test  -> FakeMailer (in memory)
+ *   RESEND_API_KEY   -> Resend HTTPS (RESEND_FROM or SMTP_FROM)
  *   SMTP configured -> Nodemailer transport
- *   otherwise       -> NoopMailer (warns without leaking recipient/token)
+ *   otherwise       -> DevMailer (local stream capture)
  *
  * Required SMTP environment variables:
  *   SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_FROM, APP_BASE_URL
@@ -47,7 +48,7 @@ type MailOptions = OutboundMessage & {
 };
 
 type TransporterLike = {
-  sendMail(options: MailOptions): Promise<unknown>;
+  sendMail(options: MailOptions, signal?: AbortSignal): Promise<unknown>;
 };
 
 type NodemailerLike = {
@@ -128,25 +129,57 @@ function getSmtpConfiguration(env: NodeJS.ProcessEnv = process.env):
   };
 }
 
-class SmtpMailer implements Mailer {
-  private readonly transporter: TransporterLike;
-  private readonly from: string;
+function createResendTransport(apiKey: string): TransporterLike {
+  return {
+    async sendMail({ replyTo, attachments, ...message }, signal) {
+      const timeout = AbortSignal.timeout(30_000);
+      const messageId = message.headers?.["Message-ID"];
+      const response = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        redirect: "error",
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+          ...(messageId ? { "Idempotency-Key": messageId } : {}),
+        },
+        body: JSON.stringify({
+          ...message,
+          reply_to: replyTo,
+          attachments: attachments?.map(({ filename, content, contentType }) => ({
+            filename,
+            content: content.toString("base64"),
+            content_type: contentType,
+          })),
+        }),
+      });
+      if (!response.ok) throw new Error(`Resend rejected the message (HTTP ${response.status})`);
+      const receipt = await response.json() as { id?: string };
+      if (!receipt.id) throw new Error("Resend response missing message ID");
+      return receipt;
+    },
+  };
+}
 
-  constructor(configuration: NonNullable<ReturnType<typeof getSmtpConfiguration>>) {
-    const nodemailer = localRequire("nodemailer") as NodemailerLike;
-    this.from = configuration.from;
-    this.transporter = nodemailer.createTransport({
-      host: configuration.host,
-      port: configuration.port,
-      secure: configuration.secure,
-      ...(configuration.user && configuration.pass
-        ? { auth: { user: configuration.user, pass: configuration.pass } }
-        : {}),
-      connectionTimeout: configuration.timeouts.connectionTimeoutMs,
-      greetingTimeout: configuration.timeouts.greetingTimeoutMs,
-      socketTimeout: configuration.timeouts.socketTimeoutMs,
-    });
-  }
+function createSmtpMailer(configuration: NonNullable<ReturnType<typeof getSmtpConfiguration>>) {
+  const nodemailer = localRequire("nodemailer") as NodemailerLike;
+  const transport = nodemailer.createTransport({
+    host: configuration.host,
+    port: configuration.port,
+    secure: configuration.secure,
+    ...(configuration.user && configuration.pass
+      ? { auth: { user: configuration.user, pass: configuration.pass } }
+      : {}),
+    connectionTimeout: configuration.timeouts.connectionTimeoutMs,
+    greetingTimeout: configuration.timeouts.greetingTimeoutMs,
+    socketTimeout: configuration.timeouts.socketTimeoutMs,
+  });
+  // Nodemailer accepts a callback as its second argument, not an AbortSignal.
+  return new DeliveryMailer(configuration.from, { sendMail: options => transport.sendMail(options) });
+}
+
+class DeliveryMailer implements Mailer {
+  constructor(private readonly from: string, private readonly transporter: TransporterLike) {}
 
   async sendEmailVerification(to: string, firstName: string, rawToken: string): Promise<void> {
     const link = buildActionUrl("/verify-email", rawToken);
@@ -177,13 +210,8 @@ class SmtpMailer implements Mailer {
       text: `Hi ${firstName},\n\nReset your password: ${link}\n\nThis link expires in 30 minutes.`,
     });
   }
-  async sendMessage(options: OutboundMessage, _signal?: AbortSignal): Promise<void> {
-    // Nodemailer does not provide a verified AbortSignal cancellation contract here.
-    // Actual SMTP connection/greeting/socket timeouts are enforced by the transport.
-    await this.transporter.sendMail({
-      from: this.from,
-      ...options,
-    });
+  async sendMessage(options: OutboundMessage, signal?: AbortSignal): Promise<void> {
+    await this.transporter.sendMail({ ...options, from: this.from }, signal);
   }
 }
 
@@ -307,6 +335,14 @@ export function getMailer(): Mailer {
 
   if (mailer) return mailer;
 
+  const key = process.env["RESEND_API_KEY"]?.trim();
+  if (key) {
+    const from = process.env["RESEND_FROM"]?.trim() || process.env["SMTP_FROM"]?.trim();
+    if (!from) throw new Error("Resend requires RESEND_FROM or SMTP_FROM");
+    mailer = new DeliveryMailer(from, createResendTransport(key));
+    return mailer;
+  }
+
   const configuration = getSmtpConfiguration();
   if (!configuration) {
     mailer = new DevMailer();
@@ -314,7 +350,7 @@ export function getMailer(): Mailer {
   }
 
   try {
-    mailer = new SmtpMailer(configuration);
+    mailer = createSmtpMailer(configuration);
   } catch (err: unknown) {
     logger.error({ err }, "SMTP transport could not be initialized; falling back to dev mailer");
     mailer = new DevMailer();
@@ -325,7 +361,7 @@ export function getMailer(): Mailer {
 export function createSmtpMailerForTest(env: NodeJS.ProcessEnv): Mailer {
   const configuration = getSmtpConfiguration(env);
   if (!configuration) throw new Error("SMTP test configuration is incomplete");
-  return new SmtpMailer(configuration);
+  return createSmtpMailer(configuration);
 }
 
 export function getFakeMailer(): FakeMailer {
