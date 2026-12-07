@@ -34,6 +34,7 @@ import { TwoFactorBanner } from "@/components/two-factor-banner";
 import { ProductivityContextControls } from "@/components/productivity-context-controls";
 
 type ComposeDefaults = {
+  sender?: string;
   draftId?: string;
   to?: string;
   cc?: string;
@@ -404,6 +405,7 @@ export default function Inbox() {
 
   const handleReply = (email: Email) => {
     setComposeDefaults({
+      sender: (email as Email & { accountId?: string }).accountId ?? undefined,
       to: email.from.email,
       cc: "",
       bcc: "",
@@ -456,6 +458,7 @@ export default function Inbox() {
     );
 
     setComposeDefaults({
+      sender: (email as Email & { accountId?: string }).accountId ?? undefined,
       to: primaryRecipients.join(", "),
       cc: ccRecipients.join(", "),
       bcc: "",
@@ -474,6 +477,7 @@ export default function Inbox() {
 
   const handleForward = (email: Email) => {
     setComposeDefaults({
+      sender: (email as Email & { accountId?: string }).accountId ?? undefined,
       to: "",
       cc: "",
       bcc: "",
@@ -504,6 +508,7 @@ export default function Inbox() {
 
       setComposeDefaults({
         draftId: draft.id,
+        sender: (draft as Email & { gmailSenderAccountId?: string }).gmailSenderAccountId ?? undefined,
         to: (draft.to || [])
           .map((recipient) => recipient.email)
           .filter(Boolean)
@@ -706,6 +711,7 @@ export default function Inbox() {
       <ComposeModal
         open={isComposeOpen}
         onOpenChange={setIsComposeOpen}
+        defaultSender={composeDefaults.sender ?? accountId}
         draftId={composeDefaults.draftId}
         defaultTo={composeDefaults.to}
         defaultCc={composeDefaults.cc}

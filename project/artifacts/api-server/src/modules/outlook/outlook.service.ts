@@ -1,3 +1,6 @@
+import { buildOutboundMime } from "../../lib/outbound-mime.js";
+import { fetchWithTimeout } from "../../lib/http-timeout.js";
+import type { OutboundMessage } from "../../lib/mailer.js";
 import { notifyIncoming } from "../notifications/incoming.js";
 import { createHash } from "node:crypto";
 import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
@@ -113,6 +116,51 @@ async function freshToken(tx: Tx, account: GmailConnection, force = false) {
     .where(owned(account.userId, account.id));
   return tokens.access_token;
 }
+export async function sendFromOutlook(userId: string, accountId: string, message: OutboundMessage, signal?: AbortSignal) {
+  if (!accountId) throw oauthError("Select an Outlook account", 400);
+  async function credentials(force = false) {
+    return db.transaction(async tx => {
+      const [account] = await tx.select().from(accounts).where(owned(userId, accountId)).limit(1).for("update");
+      if (!account || !account.encryptedAccessToken || account.syncStatus === "revoked") {
+        throw oauthError("Reconnect the selected Outlook account", 409);
+      }
+      if (!hasOutlookSendScope(account.scope)) {
+        throw oauthError("Reconnect Outlook and allow Mail.Send", 403);
+      }
+      return { from: account.emailAddress, token: await freshToken(tx, account, force) };
+    });
+  }
+
+  const { from, token } = await credentials();
+  const raw = (await buildOutboundMime(from, message)).toString("base64");
+  if (Buffer.byteLength(raw) >= 4 * 1024 * 1024) {
+    throw oauthError("This message exceeds the Outlook direct-send size limit. Reduce the attachments.", 413);
+  }
+  async function submit(accessToken: string) {
+    signal?.throwIfAborted();
+    try {
+      return await fetchWithTimeout("https://graph.microsoft.com/v1.0/me/sendMail", {
+        method: "POST", redirect: "error", signal,
+        headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "text/plain" },
+        body: raw,
+      }, { label: "Outlook send" });
+    } catch (cause) {
+      throw Object.assign(new Error("Check Outlook Sent Items before retrying", { cause }), { code: "DELIVERY_UNKNOWN" });
+    }
+  }
+  let response = await submit(token);
+  if (response.status === 401) response = await submit((await credentials(true)).token);
+  if (response.status === 202) return;
+  if (response.status >= 500 || response.status === 408 || response.ok) {
+    throw Object.assign(new Error("Outlook delivery could not be confirmed"), { code: "DELIVERY_UNKNOWN" });
+  }
+  throw oauthError(response.status === 403 ? "Reconnect Outlook and allow Mail.Send" : `Outlook rejected the send request (HTTP ${response.status})`, response.status);
+}
+
+export function hasOutlookSendScope(scope: string | null) {
+  return (scope ?? "").split(/\s+/).some(value => /^(?:https:\/\/graph\.microsoft\.com\/)?Mail\.Send$/i.test(value));
+}
+
 type Recipient = { emailAddress?: { address?: string; name?: string } };
 export type OutlookMessage = {
   id: string;

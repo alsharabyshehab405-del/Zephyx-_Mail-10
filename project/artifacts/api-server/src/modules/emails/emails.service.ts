@@ -1,3 +1,4 @@
+import { hasOutlookSendScope, sendFromOutlook } from "../outlook/outlook.service.js";
 import { foldersTable } from "@workspace/db";
 import { getMailer } from "../../lib/mailer.js";
 import { logger } from "../../lib/logger.js";
@@ -24,6 +25,7 @@ import {
 } from "./attachments.service.js";
 
 import {
+  sendFromGmail,
   modifyGmailMessageLabels,
   trashGmailMessage,
   untrashGmailMessage,
@@ -63,6 +65,8 @@ export interface SendEmailDto {
   scheduledAt?: string | Date | null;
   undoDelaySeconds?: number;
   accountId?: string | null;
+  senderAccountId?: string | null;
+  gmailSenderAccountId?: string | null;
 }
 
 type SendExecutionOptions = { correlationId?: string; outboxWriter?: typeof insertEmailDispatchOutbox };
@@ -92,6 +96,8 @@ type EmailRow = typeof emailsTable.$inferSelect;
 function formatEmail(email: typeof emailsTable.$inferSelect, threat: unknown = null) {
   return {
     accountId: email.accountId,
+    senderAccountId: email.gmailSenderAccountId,
+    gmailSenderAccountId: email.gmailSenderAccountId,
     id: email.id,
     subject: email.subject,
 
@@ -631,6 +637,20 @@ function messageHeaders(email: EmailRow): Record<string, string> {
   };
 }
 
+async function selectedSender(userId: string, id: string) {
+  const [account] = await db.select({
+    address: gmailConnectionsTable.emailAddress, provider: gmailConnectionsTable.provider,
+    scope: gmailConnectionsTable.scope, status: gmailConnectionsTable.syncStatus,
+  }).from(gmailConnectionsTable).where(and(eq(gmailConnectionsTable.id, id), eq(gmailConnectionsTable.userId, userId))).limit(1);
+  if (!account || account.status === "revoked" || !["gmail", "outlook"].includes(account.provider)) {
+    throw Object.assign(new Error("Reconnect the selected sender account"), { statusCode: 409 });
+  }
+  if (account.provider === "outlook" && !hasOutlookSendScope(account.scope)) {
+    throw Object.assign(new Error("Reconnect Outlook and allow Mail.Send"), { statusCode: 403 });
+  }
+  return account;
+}
+
 export async function dispatchClaimedEmail(email: EmailRow, options: { markFailed?: boolean; signal?: AbortSignal } = {}): Promise<EmailRow> {
   const attachments = (email.attachments as EmailAttachment[] | null) ?? [];
   const attachmentBundle = await toOutboundAttachments(email.userId, attachments);
@@ -638,8 +658,9 @@ export async function dispatchClaimedEmail(email: EmailRow, options: { markFaile
   const ccEmails = ((email.ccAddresses as EmailAddress[] | null) ?? []).map((recipient) => recipient.email);
   const bccEmails = ((email.bccAddresses as EmailAddress[] | null) ?? []).map((recipient) => recipient.email);
 
+  let providerAccepted = false;
   try {
-    await getMailer().sendMessage({
+    const message = {
       to: recipientEmails,
       cc: ccEmails,
       bcc: bccEmails,
@@ -649,13 +670,26 @@ export async function dispatchClaimedEmail(email: EmailRow, options: { markFaile
       replyTo: email.fromEmail,
       headers: messageHeaders(email),
       attachments: attachmentBundle.outbound,
-    }, options.signal);
+    };
+    let gmailResult: { id: string; threadId: string } | undefined;
+    if (email.gmailSenderAccountId) {
+      const account = await selectedSender(email.userId, email.gmailSenderAccountId);
+      if (account.provider === "outlook") {
+        await sendFromOutlook(email.userId, email.gmailSenderAccountId, message, options.signal);
+      } else {
+        gmailResult = await sendFromGmail(email.userId, email.gmailSenderAccountId, message, options.signal);
+      }
+      providerAccepted = true;
+    } else {
+      await getMailer().sendMessage(message, options.signal);
+    }
     if (options.signal?.aborted) throw options.signal.reason ?? new Error("SMTP delivery timeout; result may be unknown");
 
     const sentAt = new Date();
     const [updatedEmail] = await db
       .update(emailsTable)
       .set({
+        ...(gmailResult && { gmailMessageId: gmailResult.id, gmailThreadId: gmailResult.threadId }),
         status: "sent",
         isDraft: false,
         folder: "sent",
@@ -712,6 +746,7 @@ export async function dispatchClaimedEmail(email: EmailRow, options: { markFaile
     return updatedEmail;
 
   } catch (error: unknown) {
+    if (providerAccepted) throw Object.assign(new Error("The mail provider accepted the email but local confirmation failed", { cause: error }), { code: "DELIVERY_UNKNOWN" });
     const message = error instanceof Error ? error.message.slice(0, 500) : "Email delivery failed";
     if (options.markFailed !== false) {
       await db
@@ -816,7 +851,8 @@ export async function sendEmail(userId: string, dto: SendEmailDto, options: Send
     });
   }
 
-  const fromEmail = user.email;
+  const senderId = dto.senderAccountId ?? dto.gmailSenderAccountId ?? null;
+  const fromEmail = senderId ? (await selectedSender(userId, senderId)).address : user.email;
   const fromName = `${user.firstName} ${user.lastName}`;
   const attachmentBundle = {
     canonical: await normalizeAttachmentsForUser(userId, dto.attachments),
@@ -848,7 +884,8 @@ export async function sendEmail(userId: string, dto: SendEmailDto, options: Send
       .values({
         id: emailId,
         userId,
-        accountId: accountScope ?? null,
+        accountId: senderId ?? accountScope ?? null,
+        gmailSenderAccountId: senderId,
         subject: dto.subject,
         fromEmail,
         fromName,
@@ -923,6 +960,17 @@ export async function updateDraft(
     });
   }
 
+  const requestedSender = dto.senderAccountId !== undefined ? dto.senderAccountId : dto.gmailSenderAccountId;
+  const senderId = requestedSender === undefined ? currentDraft.gmailSenderAccountId : requestedSender;
+  let fromEmail = currentDraft.fromEmail;
+  if (senderId) {
+    fromEmail = (await selectedSender(userId, senderId)).address;
+  } else if (currentDraft.gmailSenderAccountId) {
+    const [owner] = await db.select({ email: usersTable.email }).from(usersTable).where(eq(usersTable.id, userId));
+    if (!owner) throw Object.assign(new Error("User not found"), { statusCode: 404 });
+    fromEmail = owner.email;
+  }
+
   const recipients = dto.to ?? [];
 
   if (sendNow && recipients.length === 0) {
@@ -960,6 +1008,9 @@ export async function updateDraft(
     const [updated] = await tx
       .update(emailsTable)
       .set({
+        fromEmail,
+        gmailSenderAccountId: senderId,
+        accountId: senderId ?? (currentDraft.gmailSenderAccountId ? null : currentDraft.accountId),
         subject: dto.subject ?? "",
         toAddresses: recipients,
         ccAddresses: dto.cc ?? [],

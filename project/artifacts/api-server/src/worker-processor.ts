@@ -13,7 +13,7 @@ export type ProcessorResult = "completed" | "skipped" | "failed" | "dead_letter"
 function isTimeoutOrUnknown(error: unknown): boolean {
   const message = error instanceof Error ? error.message : "";
   const code = String((error as { code?: unknown }).code ?? "");
-  return error instanceof DOMException && error.name === "AbortError" || /abort|timeout|timed out|etimedout|econnreset|socket hang up|greeting never received|connection closed/i.test(message) || /ETIMEDOUT|ESOCKET|ECONNRESET|ECONNECTION/i.test(code);
+  return code === "DELIVERY_UNKNOWN" || error instanceof DOMException && error.name === "AbortError" || /abort|timeout|timed out|etimedout|econnreset|socket hang up|greeting never received|connection closed/i.test(message) || /ETIMEDOUT|ESOCKET|ECONNRESET|ECONNECTION/i.test(code);
 }
 
 function isPermanent(error: unknown): boolean {

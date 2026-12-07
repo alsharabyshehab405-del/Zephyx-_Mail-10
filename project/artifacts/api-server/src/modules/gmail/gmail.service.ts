@@ -1,5 +1,7 @@
 import { notifyIncoming } from "../notifications/incoming.js";
 import { createHash, randomUUID } from "node:crypto";
+import { buildOutboundMime } from "../../lib/outbound-mime.js";
+import type { OutboundMessage } from "../../lib/mailer.js";
 import jwt, { type JwtPayload as JsonWebTokenPayload } from "jsonwebtoken";
 import { and, desc, eq } from "drizzle-orm";
 import {
@@ -606,6 +608,7 @@ async function gmailWriteRequest<T>(
   accountId: string | null | undefined,
   path: string,
   body?: unknown,
+  signal?: AbortSignal,
 ): Promise<T> {
   if (!accountId) {
     throw Object.assign(
@@ -626,6 +629,7 @@ async function gmailWriteRequest<T>(
 
   async function perform(accessToken: string): Promise<T> {
     const init: RequestInit = {
+      signal,
       method: "POST",
       headers: {
         authorization: `Bearer ${accessToken}`,
@@ -662,6 +666,30 @@ async function gmailWriteRequest<T>(
     );
 
     return perform(credentials.accessToken);
+  }
+}
+
+export async function gmailSenderAddress(userId: string, accountId: string): Promise<string> {
+  const connection = await getConnection(userId, accountId);
+  if (!connection || connection.syncStatus === "revoked") {
+    throw Object.assign(new Error("Reconnect the selected Gmail account before sending."), { statusCode: 409 });
+  }
+  return connection.gmailEmail;
+}
+
+export async function sendFromGmail(userId: string, accountId: string, message: OutboundMessage, signal?: AbortSignal) {
+  const from = await gmailSenderAddress(userId, accountId);
+  const raw = (await buildOutboundMime(from, message)).toString("base64url");
+  try {
+    const result = await gmailWriteRequest<{ id: string; threadId: string }>(userId, accountId, "/messages/send", { raw }, signal);
+    if (!result?.id) throw new Error("Gmail returned no message ID");
+    return result;
+  } catch (error) {
+    if (error instanceof ExternalApiError && error.upstreamStatus && error.upstreamStatus >= 400 && error.upstreamStatus < 500) {
+      throw Object.assign(new Error(error.message), { statusCode: error.upstreamStatus });
+    }
+    // After a lost response Google may already have accepted the message.
+    throw Object.assign(new Error("Gmail delivery could not be confirmed. Check Gmail Sent before retrying.", { cause: error }), { code: "DELIVERY_UNKNOWN" });
   }
 }
 

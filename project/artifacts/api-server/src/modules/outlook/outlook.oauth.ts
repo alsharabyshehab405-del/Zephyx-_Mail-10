@@ -9,7 +9,7 @@ import { fetchWithTimeout } from "../../lib/http-timeout.js";
 
 export const CALLBACK_PATH = "/api/auth/microsoft/callback";
 export const SCOPES =
-  "offline_access https://graph.microsoft.com/User.Read https://graph.microsoft.com/Mail.Read";
+  "offline_access https://graph.microsoft.com/User.Read https://graph.microsoft.com/Mail.Read https://graph.microsoft.com/Mail.Send";
 export const oauthError = (message: string, statusCode = 400) =>
   Object.assign(new Error(message), { statusCode });
 export function outlookConfig(env: NodeJS.ProcessEnv = process.env) {
@@ -159,7 +159,7 @@ export async function tokenRequest(fields: Record<string, string>): Promise<Toke
       body: new URLSearchParams({
         client_id: config.clientId,
         client_secret: config.clientSecret,
-        scope: SCOPES,
+        ...(fields.grant_type === "refresh_token" ? {} : { scope: SCOPES }),
         ...fields,
       }),
     },

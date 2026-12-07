@@ -98,6 +98,8 @@ export const emailsTable = pgTable("emails", {
     length: 255,
   }).notNull(),
 
+  gmailSenderAccountId: text("gmail_sender_account_id"),
+
   fromName: varchar("from_name", {
     length: 255,
   }),
