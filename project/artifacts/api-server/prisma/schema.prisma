@@ -205,6 +205,7 @@ model Email {
   category         EmailCategory @default(primary)
   aiSummary        String?      @map("ai_summary")
   snoozedUntil     DateTime?    @map("snoozed_until") @db.Timestamptz(6)
+  gmailSenderAccountId String? @map("gmail_sender_account_id")
   gmailMessageId   String?      @map("gmail_message_id")
   gmailThreadId    String?      @map("gmail_thread_id")
   gmailHistoryId   String?      @map("gmail_history_id")

@@ -17,7 +17,8 @@ import {
 } from "@workspace/api-client-react";
 import { useToast } from "@/hooks/use-toast";
 import { useI18n } from "@/hooks/use-i18n";
-import { useQueryClient } from "@tanstack/react-query";
+import { listProductivityAccounts } from "@/lib/feature-api";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   FileText,
   Italic,
@@ -148,6 +149,7 @@ async function uploadAttachment(file: File): Promise<ComposeAttachment> {
 }
 
 interface ComposeModalProps {
+  defaultSender?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   draftId?: string;
@@ -164,6 +166,7 @@ interface ComposeModalProps {
 
 export function ComposeModal({
   open,
+  defaultSender = "all",
   onOpenChange,
   draftId,
   replyToId,
@@ -179,6 +182,19 @@ export function ComposeModal({
   const { t } = useI18n();
   const { toast } = useToast();
   const queryClient = useQueryClient();
+
+  const { data: mailboxes } = useQuery({
+    queryKey: ["productivity-accounts"],
+    queryFn: listProductivityAccounts,
+    enabled: open,
+  });
+  const [chosenSender, setChosenSender] = React.useState<string | null>(null);
+  React.useEffect(() => { if (!open) setChosenSender(null); }, [open]);
+  const senderAccounts = mailboxes?.accounts.filter(account => (account.provider === "gmail" || account.provider === "outlook")) ?? [];
+  const defaultAccount = mailboxes?.accounts.find(account => account.id === defaultSender);
+  const externalDefault = defaultSender !== "all" && defaultSender !== "local";
+  const unresolved = externalDefault && !defaultAccount;
+  const sender = chosenSender ?? (unresolved || defaultAccount?.provider === "gmail" || defaultAccount?.provider === "outlook" ? defaultSender : "local");
 
   const sendEmailMutation = useSendEmail();
   const updateDraftMutation = useUpdateDraft();
@@ -573,6 +589,7 @@ export function ComposeModal({
       }
 
       const commonData = {
+        senderAccountId: sender === "local" ? null : sender,
         to: recipients.map((email) => ({ email })),
         cc: ccRecipients.map((email) => ({ email })),
         bcc: bccRecipients.map((email) => ({ email })),
@@ -820,6 +837,14 @@ export function ComposeModal({
               dir={isRtl ? "rtl" : "ltr"}
               className="novamail-compose-form flex flex-col flex-1 overflow-hidden"
             >
+              <label className="novamail-compose-field px-4 py-2 border-b flex items-center gap-3">
+                <span>{isRtl ? "من" : "From"}</span>
+                <select value={sender} onChange={event => setChosenSender(event.target.value)} className="min-w-0 bg-background">
+                  <option value="local">Zephyx Mail</option>
+                  {unresolved && <option value={defaultSender} disabled>{isRtl ? "الحساب المحدد" : "Selected mailbox"}</option>}
+                  {senderAccounts.map(account => <option key={account.id} value={account.id}>{account.emailAddress}</option>)}
+                </select>
+              </label>
               <div className="novamail-compose-field px-4 py-2 border-b flex items-center gap-3">
                 <span className="text-muted-foreground text-sm w-14 shrink-0 text-start">
                   {t("email.to")}:
