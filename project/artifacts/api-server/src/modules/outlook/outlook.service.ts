@@ -157,6 +157,46 @@ export async function sendFromOutlook(userId: string, accountId: string, message
   throw oauthError(response.status === 403 ? "Reconnect Outlook and allow Mail.Send" : `Outlook rejected the send request (HTTP ${response.status})`, response.status);
 }
 
+// Serialize provider edits with the delta worker by locking the same account.
+export async function editOutlookCopy(
+  userId: string, accountId: string | null, emailId: string,
+  edit: { isRead: boolean } | { isStarred: boolean | undefined } |
+    { folder: "inbox" | "archive" | "spam" | "trash" },
+) {
+  if (!accountId) throw oauthError("Outlook account missing", 409);
+  return db.transaction(async tx => {
+    const [account] = await tx.select().from(accounts).where(owned(userId, accountId)).for("update");
+    if (!account || account.syncStatus !== "connected") throw oauthError("Reconnect Outlook", 409);
+    if (!(account.scope ?? "").split(/\s+/).some(s => s.split("/").pop()?.toLowerCase() === "mail.readwrite"))
+      throw oauthError("Reconnect Outlook and allow Mail.ReadWrite", 403);
+    const where = and(eq(emailsTable.userId, userId), eq(emailsTable.accountId, accountId), eq(emailsTable.id, emailId));
+    const [copy] = await tx.select().from(emailsTable).where(where).for("update");
+    if (!copy?.outlookMessageId) throw oauthError("Wait for Outlook inbox sync and retry", 409);
+    const token = await freshToken(tx, account);
+    const path = "me/messages/" + encodeURIComponent(copy.outlookMessageId);
+    if ("folder" in edit) {
+      const destinations = { inbox: "inbox", trash: "deleteditems", archive: "archive", spam: "junkemail" };
+      if (copy.folder !== edit.folder) {
+        const moved = await graphRequest<{ id: string }>(path + "/move", token, {
+          method: "POST", body: { destinationId: destinations[edit.folder] },
+        });
+        if (!moved.id) throw oauthError("Missing Outlook message ID", 502);
+        const [saved] = await tx.update(emailsTable).set({
+          folder: edit.folder, customFolderId: null, outlookMessageId: moved.id,
+        }).where(where).returning();
+        return saved!;
+      }
+      return copy;
+    }
+    const state = "isRead" in edit ? { isRead: edit.isRead } : { isStarred: edit.isStarred ?? !copy.isStarred };
+    const body = "isRead" in edit ? { isRead: edit.isRead } :
+      { flag: { flagStatus: state.isStarred ? "flagged" : "notFlagged" } };
+    await graphRequest(path, token, { method: "PATCH", body });
+    const [saved] = await tx.update(emailsTable).set(state).where(where).returning();
+    return saved!;
+  });
+}
+
 export function hasOutlookSendScope(scope: string | null) {
   return (scope ?? "").split(/\s+/).some(value => /^(?:https:\/\/graph\.microsoft\.com\/)?Mail\.Send$/i.test(value));
 }
@@ -202,6 +242,7 @@ export function importedMessage(userId: string, accountId: string, message: Outl
       .digest("hex")}`,
     userId,
     accountId,
+    outlookMessageId: message.id,
     subject: (message.subject ?? "(No subject)").slice(0, 998),
     fromEmail: (message.from?.emailAddress?.address ?? "unknown@unknown.invalid").slice(0, 255),
     fromName: message.from?.emailAddress?.name?.slice(0, 255) ?? null,
@@ -283,12 +324,19 @@ async function syncPage(manual?: { userId: string; accountId: string }) {
       let imported = 0;
       for (const message of page.value) {
         if (message["@removed"]) continue;
-        // Imported copies remain local: subsequent sync never overwrites local edits or calls Gmail.
+        const values = importedMessage(userId, accountId, message);
         const inserted = await tx
           .insert(emailsTable)
-          .values(importedMessage(userId, accountId, message))
+          .values(values)
           .onConflictDoNothing({ target: emailsTable.id })
           .returning();
+        if (!inserted.length) {
+          await tx.update(emailsTable).set({
+            outlookMessageId: message.id,
+            ...(typeof message.isRead === "boolean" && { isRead: message.isRead }),
+            ...(message.flag?.flagStatus && { isStarred: message.flag.flagStatus === "flagged" }),
+          }).where(and(eq(emailsTable.id, values.id), eq(emailsTable.userId, userId), eq(emailsTable.accountId, accountId)));
+        }
         if (inserted[0] && account.lastSyncedAt && inserted[0].createdAt >= account.lastSyncedAt) fresh.push(inserted[0]);
         imported += inserted.length;
       }
