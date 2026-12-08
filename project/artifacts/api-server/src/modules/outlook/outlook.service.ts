@@ -164,7 +164,7 @@ export async function editOutlookCopy(
     { folder: "inbox" | "archive" | "spam" | "trash" },
 ) {
   if (!accountId) throw oauthError("Outlook account missing", 409);
-  return db.transaction(async tx => {
+  const result = await db.transaction(async tx => {
     const [account] = await tx.select().from(accounts).where(owned(userId, accountId)).for("update");
     if (!account || account.syncStatus !== "connected") throw oauthError("Reconnect Outlook", 409);
     if (!(account.scope ?? "").split(/\s+/).some(s => s.split("/").pop()?.toLowerCase() === "mail.readwrite"))
@@ -177,24 +177,37 @@ export async function editOutlookCopy(
     if ("folder" in edit) {
       const destinations = { inbox: "inbox", trash: "deleteditems", archive: "archive", spam: "junkemail" };
       if (copy.folder !== edit.folder) {
-        const moved = await graphRequest<{ id: string }>(path + "/move", token, {
-          method: "POST", body: { destinationId: destinations[edit.folder] },
-        });
-        if (!moved.id) throw oauthError("Missing Outlook message ID", 502);
+        let moved: { id: string };
+        try {
+          moved = await graphRequest<{ id: string }>(path + "/move", token, {
+            method: "POST", body: { destinationId: destinations[edit.folder] },
+          });
+          if (!moved?.id) throw oauthError("Missing Outlook message ID", 502);
+        } catch (error) {
+          // Commit any rotated credentials, but do not change the local message.
+          return { ok: false as const, error };
+        }
         const [saved] = await tx.update(emailsTable).set({
           folder: edit.folder, customFolderId: null, outlookMessageId: moved.id,
         }).where(where).returning();
-        return saved!;
+        return { ok: true as const, copy: saved! };
       }
-      return copy;
+      return { ok: true as const, copy };
     }
     const state = "isRead" in edit ? { isRead: edit.isRead } : { isStarred: edit.isStarred ?? !copy.isStarred };
     const body = "isRead" in edit ? { isRead: edit.isRead } :
       { flag: { flagStatus: state.isStarred ? "flagged" : "notFlagged" } };
-    await graphRequest(path, token, { method: "PATCH", body });
+    try {
+      await graphRequest(path, token, { method: "PATCH", body });
+    } catch (error) {
+      // A provider failure must not roll back a successful token rotation.
+      return { ok: false as const, error };
+    }
     const [saved] = await tx.update(emailsTable).set(state).where(where).returning();
-    return saved!;
+    return { ok: true as const, copy: saved! };
   });
+  if (!result.ok) throw result.error;
+  return result.copy;
 }
 
 export function hasOutlookSendScope(scope: string | null) {
