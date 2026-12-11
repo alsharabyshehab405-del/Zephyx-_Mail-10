@@ -17,6 +17,8 @@ vi.mock("@workspace/db", async () => ({
 import {
   completeOutlookConnection,
   disconnectOutlook,
+  editOutlookCopy,
+  importedMessage,
   outlookStatus,
   syncOutlook,
   syncDueOutlookPage,
@@ -228,3 +230,121 @@ it("continues past 1000 messages, resumes the saved cursor and skips a disconnec
   await fixture.db.update(accounts).set({ outlookSyncDueAt: null });
   expect(await syncDueOutlookPage()).toBeNull();
 }, 60_000);
+
+// These tests use the existing isolated PGlite database and mock every Graph call.
+const actionScope = "https://graph.microsoft.com/Mail.ReadWrite";
+async function actionCopy(expired = false, scope: string | null = actionScope) {
+  await account("outlook", expired);
+  await fixture.db.update(accounts).set({ scope }).where(eq(accounts.id, "account-1"));
+  const [copy] = await fixture.db.insert(schema.emailsTable).values(
+    importedMessage("alice", "account-1", { id: "message/immutable+1", isRead: false, flag: { flagStatus: "notFlagged" } }),
+  ).returning();
+  return copy!;
+}
+async function savedActionCopy(id: string) {
+  const [copy] = await fixture.db.select().from(schema.emailsTable).where(eq(schema.emailsTable.id, id));
+  return copy!;
+}
+
+it("writes read and unread state to Graph before saving locally", async () => {
+  const copy = await actionCopy();
+  const fetch = vi.fn(async (url: URL, init: RequestInit) => {
+    expect(url.href).toBe("https://graph.microsoft.com/v1.0/me/messages/message%2Fimmutable%2B1");
+    expect(init.method).toBe("PATCH");
+    expect(new Headers(init.headers).get("Prefer")).toContain('IdType="ImmutableId"');
+    return json({ id: copy.outlookMessageId, ...JSON.parse(String(init.body)) });
+  });
+  vi.stubGlobal("fetch", fetch);
+  for (const isRead of [true, false]) {
+    expect(await editOutlookCopy("alice", "account-1", copy.id, { isRead })).toMatchObject({ isRead });
+    expect(await savedActionCopy(copy.id)).toMatchObject({ isRead });
+  }
+  expect(fetch.mock.calls.map(([, init]) => JSON.parse(String(init.body)))).toEqual([{ isRead: true }, { isRead: false }]);
+});
+
+it("flags, unflags, and toggles an Outlook message", async () => {
+  const copy = await actionCopy();
+  const fetch = vi.fn(async (_url: URL, init: RequestInit) => {
+    expect(init.method).toBe("PATCH");
+    return json({ id: copy.outlookMessageId });
+  });
+  vi.stubGlobal("fetch", fetch);
+  for (const [isStarred, expected] of [[true, true], [false, false], [undefined, true]] as const) {
+    expect(await editOutlookCopy("alice", "account-1", copy.id, { isStarred })).toMatchObject({ isStarred: expected });
+    expect(await savedActionCopy(copy.id)).toMatchObject({ isStarred: expected });
+  }
+  expect(fetch.mock.calls.map(([, init]) => JSON.parse(String(init.body)))).toEqual([
+    { flag: { flagStatus: "flagged" } }, { flag: { flagStatus: "notFlagged" } }, { flag: { flagStatus: "flagged" } },
+  ]);
+});
+
+it.each([
+  ["archive", "archive"], ["trash", "deleteditems"], ["spam", "junkemail"], ["inbox", "inbox"],
+] as const)("moves an Outlook message to %s", async (folder, destinationId) => {
+  const copy = await actionCopy();
+  if (folder === "inbox") {
+    await fixture.db.update(schema.emailsTable).set({ folder: "archive" }).where(eq(schema.emailsTable.id, copy.id));
+  }
+  const fetch = vi.fn(async (url: URL, init: RequestInit) => {
+    expect(url.pathname).toBe("/v1.0/me/messages/message%2Fimmutable%2B1/move");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(String(init.body))).toEqual({ destinationId });
+    return json({ id: copy.outlookMessageId }, 201);
+  });
+  vi.stubGlobal("fetch", fetch);
+  expect(await editOutlookCopy("alice", "account-1", copy.id, { folder })).toMatchObject({ id: copy.id, folder });
+  expect(await savedActionCopy(copy.id)).toMatchObject({ folder, outlookMessageId: copy.outlookMessageId });
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it.each([{ isRead: true }, { isStarred: true }, { folder: "trash" }] as const)("keeps local message unchanged when Graph rejects %j", async (edit) => {
+  const copy = await actionCopy();
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json({ error: "unavailable" }, 503)));
+  await expect(editOutlookCopy("alice", "account-1", copy.id, edit)).rejects.toMatchObject({ graphStatus: 503 });
+  expect(await savedActionCopy(copy.id)).toMatchObject({ isRead: false, isStarred: false, folder: "inbox", outlookMessageId: copy.outlookMessageId });
+});
+
+it("does not discard rotated refresh credentials when a Graph edit fails", async () => {
+  const copy = await actionCopy(true);
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(json({ access_token: "new-access", refresh_token: "new-refresh", expires_in: 3600 }))
+    .mockResolvedValueOnce(json({ error: "unavailable" }, 503));
+  vi.stubGlobal("fetch", fetch);
+  await expect(editOutlookCopy("alice", "account-1", copy.id, { isRead: true })).rejects.toMatchObject({ graphStatus: 503 });
+  const [saved] = await fixture.db.select().from(accounts).where(eq(accounts.id, "account-1"));
+  expect(unseal(saved!.encryptedRefreshToken!)).toBe("new-refresh");
+  expect((await savedActionCopy(copy.id)).isRead).toBe(false);
+});
+
+it("rejects edits without write consent and edits by another user before contacting Graph", async () => {
+  const copy = await actionCopy(false, "Mail.Read");
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  await expect(editOutlookCopy("alice", "account-1", copy.id, { isRead: true })).rejects.toMatchObject({ statusCode: 403 });
+  await fixture.db.update(accounts).set({ scope: actionScope }).where(eq(accounts.id, "account-1"));
+  await expect(editOutlookCopy("bob", "account-1", copy.id, { isRead: true })).rejects.toMatchObject({ statusCode: 409 });
+  expect(fetch).not.toHaveBeenCalled();
+  expect((await savedActionCopy(copy.id)).isRead).toBe(false);
+});
+
+it("rejects a legacy copy without a provider message ID before contacting Graph", async () => {
+  const copy = await actionCopy();
+  await fixture.db.update(schema.emailsTable).set({ outlookMessageId: null }).where(eq(schema.emailsTable.id, copy.id));
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  await expect(editOutlookCopy("alice", "account-1", copy.id, { isRead: true })).rejects.toMatchObject({ statusCode: 409 });
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("updates existing inbox read and flag state from a Graph delta without creating a duplicate", async () => {
+  const copy = await actionCopy();
+  const delta = (isRead: boolean, flagStatus: string) => json({
+    value: [{ id: copy.outlookMessageId, isRead, flag: { flagStatus } }], "@odata.deltaLink": deltaLink,
+  });
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(delta(true, "flagged")).mockResolvedValueOnce(delta(false, "notFlagged")));
+  expect(await syncOutlook("alice", "account-1")).toMatchObject({ imported: 0 });
+  expect(await savedActionCopy(copy.id)).toMatchObject({ isRead: true, isStarred: true });
+  expect(await syncOutlook("alice", "account-1")).toMatchObject({ imported: 0 });
+  expect(await savedActionCopy(copy.id)).toMatchObject({ isRead: false, isStarred: false });
+  expect(await fixture.db.select().from(schema.emailsTable)).toHaveLength(1);
+});

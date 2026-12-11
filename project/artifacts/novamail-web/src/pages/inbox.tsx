@@ -310,7 +310,7 @@ export default function Inbox() {
   } as Parameters<typeof useListEmails>[0] & { accountId?: string };
 
   const { data: emailsData, isLoading: emailsLoading } = useListEmails(queryParams, {
-    query: { queryKey: getListEmailsQueryKey(queryParams), refetchInterval: 30_000 },
+    query: { queryKey: getListEmailsQueryKey(queryParams), refetchInterval: 5_000 },
   });
 
   const previousAccountId = useRef(accountId);

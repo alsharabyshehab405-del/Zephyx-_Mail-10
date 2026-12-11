@@ -9,7 +9,7 @@ import { fetchWithTimeout } from "../../lib/http-timeout.js";
 
 export const CALLBACK_PATH = "/api/auth/microsoft/callback";
 export const SCOPES =
-  "offline_access https://graph.microsoft.com/User.Read https://graph.microsoft.com/Mail.Read https://graph.microsoft.com/Mail.Send";
+  "offline_access https://graph.microsoft.com/User.Read https://graph.microsoft.com/Mail.ReadWrite https://graph.microsoft.com/Mail.Send";
 export const oauthError = (message: string, statusCode = 400) =>
   Object.assign(new Error(message), { statusCode });
 export function outlookConfig(env: NodeJS.ProcessEnv = process.env) {
@@ -177,7 +177,7 @@ export async function tokenRequest(fields: Record<string, string>): Promise<Toke
     throw oauthError("Microsoft returned invalid tokens", 502);
   return data;
 }
-export async function graphRequest<T>(path: string, token: string): Promise<T> {
+export async function graphRequest<T>(path: string, token: string, write?: { method: "PATCH" | "POST"; body: object }): Promise<T> {
   const url = new URL(path, "https://graph.microsoft.com/v1.0/");
   if (
     url.origin !== "https://graph.microsoft.com" ||
@@ -190,7 +190,10 @@ export async function graphRequest<T>(path: string, token: string): Promise<T> {
     url,
     {
       redirect: "error",
+      method: write?.method ?? "GET",
+      body: write ? JSON.stringify(write.body) : undefined,
       headers: {
+        ...(write && { "content-type": "application/json" }),
         authorization: `Bearer ${token}`,
         Prefer: 'outlook.body-content-type="text", IdType="ImmutableId"',
       },
