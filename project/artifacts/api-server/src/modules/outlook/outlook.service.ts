@@ -1,3 +1,5 @@
+import { itemKey } from "./outlook-edit.js";
+import { sendLargeOutlook } from "./outlook-large-send.js";
 import { buildOutboundMime } from "../../lib/outbound-mime.js";
 import { fetchWithTimeout } from "../../lib/http-timeout.js";
 import type { OutboundMessage } from "../../lib/mailer.js";
@@ -7,6 +9,7 @@ import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
 import {
   db,
   gmailConnectionsTable as accounts,
+  foldersTable,
   emailsTable,
   type GmailConnection,
 } from "@workspace/db";
@@ -16,6 +19,7 @@ import {
   oauthError,
   outlookConfig,
   SCOPES,
+  ORGANIZER_SCOPES,
   seal,
   tokenRequest,
   unseal,
@@ -41,11 +45,12 @@ export async function outlookStatus(userId: string) {
     .where(owned(userId));
   return { configured: isOutlookConfigured(), accounts: rows };
 }
-export async function completeOutlookConnection(userId: string, code: string, verifier: string) {
+export async function completeOutlookConnection(userId: string, code: string, verifier: string, organizer = false) {
   const tokens = await tokenRequest({
     grant_type: "authorization_code",
     code,
     code_verifier: verifier,
+    ...(organizer && { scope: ORGANIZER_SCOPES }),
     redirect_uri: outlookConfig().redirectUri,
   });
   const profile = await graphRequest<{
@@ -116,6 +121,46 @@ async function freshToken(tx: Tx, account: GmailConnection, force = false) {
     .where(owned(account.userId, account.id));
   return tokens.access_token;
 }
+export async function mailboxToken(userId: string, accountId: string) {
+  if (!accountId) throw oauthError("Select an Outlook account", 400);
+  return db.transaction(async tx => {
+    const [account] = await tx.select().from(accounts).where(owned(userId, accountId)).for("update");
+    if (!account || account.syncStatus !== "connected") throw oauthError("Reconnect Outlook", 409);
+    return freshToken(tx, account);
+  });
+}
+
+export async function moveOutlookToFolder(userId: string, accountId: string, messageId: string, folderId: string) {
+  const token = await mailboxToken(userId, accountId);
+  const folder = await graphRequest<{ displayName: string; id: string }>("me/mailFolders/" + itemKey(folderId) + "?$select=id,displayName", token);
+  const localFolderId = "outlook-folder-" + createHash("sha256").update(JSON.stringify([userId,accountId,folder.id])).digest("hex");
+  await db.transaction(async tx => {
+    await tx.select({ id: accounts.id }).from(accounts).where(owned(userId, accountId)).for("update");
+    const where = and(eq(emailsTable.userId,userId),eq(emailsTable.accountId,accountId),eq(emailsTable.outlookMessageId,messageId));
+    const [copy] = await tx.select({ id: emailsTable.id }).from(emailsTable).where(where).for("update");
+    const path = "me/messages/" + itemKey(messageId);
+    const current = await graphRequest<{ parentFolderId: string }>(path + "?$select=parentFolderId", token);
+    const moved = current.parentFolderId === folder.id ? { id: messageId } :
+      await graphRequest<{ id: string }>(path + "/move", token, { method:"POST",body:{ destinationId:folder.id } });
+    if (copy) {
+      await tx.insert(foldersTable).values({id:localFolderId,userId,name:folder.displayName.slice(0,100)}).onConflictDoNothing();
+      await tx.update(emailsTable).set({folder:"archive",customFolderId:localFolderId,outlookMessageId:moved.id}).where(where);
+    }
+  });
+}
+
+export async function outlookMessageAccess(userId: string, emailId: string) {
+  return db.transaction(async tx => {
+    const [copy] = await tx.select({
+      accountId: emailsTable.accountId, messageId: emailsTable.outlookMessageId,
+    }).from(emailsTable).where(and(eq(emailsTable.userId, userId), eq(emailsTable.id, emailId)));
+    if (!copy?.messageId || !copy.accountId) throw oauthError("Outlook message unavailable", 404);
+    const [account] = await tx.select().from(accounts).where(owned(userId, copy.accountId)).for("update");
+    if (!account || account.syncStatus !== "connected") throw oauthError("Reconnect Outlook", 409);
+    return { token: await freshToken(tx, account), messageId: copy.messageId };
+  });
+}
+
 export async function sendFromOutlook(userId: string, accountId: string, message: OutboundMessage, signal?: AbortSignal) {
   if (!accountId) throw oauthError("Select an Outlook account", 400);
   async function credentials(force = false) {
@@ -132,8 +177,12 @@ export async function sendFromOutlook(userId: string, accountId: string, message
   }
 
   const { from, token } = await credentials();
+  if (message.attachments?.some(file => file.content.length >= 3 * 1024 * 1024)) {
+    return sendLargeOutlook(from, token, message, signal);
+  }
   const raw = (await buildOutboundMime(from, message)).toString("base64");
   if (Buffer.byteLength(raw) >= 4 * 1024 * 1024) {
+    if (message.attachments?.length) return sendLargeOutlook(from, token, message, signal);
     throw oauthError("This message exceeds the Outlook direct-send size limit. Reduce the attachments.", 413);
   }
   async function submit(accessToken: string) {

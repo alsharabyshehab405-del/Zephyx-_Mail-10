@@ -1,3 +1,4 @@
+import { OutlookOutbox } from "@/components/outlook-outbox";
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import NotFound from '@/pages/not-found';
@@ -134,6 +135,7 @@ function App() {
             <RealtimeBridge />
             <TooltipProvider>
               <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}>
+                <OutlookOutbox />
                 <Router />
               </WouterRouter>
               <Toaster />

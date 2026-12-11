@@ -1,3 +1,4 @@
+import { OutlookBrowser } from "./outlook-browser";
 import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -56,10 +57,10 @@ export function OutlookSettings() {
     void client.invalidateQueries({ queryKey: ["outlook-status"] });
   }, [ar, client, toast]);
   const connect = useMutation({
-    mutationFn: () =>
+    mutationFn: (organizer: boolean) =>
       customFetch<{ url: string }>("/api/outlook/connect", {
         method: "POST",
-        body: "{}",
+        body: JSON.stringify({ organizer }),
         responseType: "json",
       }),
     onSuccess: (data) => {
@@ -100,8 +101,8 @@ export function OutlookSettings() {
         <CardTitle>Microsoft / Outlook</CardTitle>
         <CardDescription>
           {ar
-            ? "تُستورد رسائل الوارد تلقائيًا على دفعات، ثم يُفحص الوارد كل خمس دقائق. التعديلات محلية. الإرسال والمرفقات غير مدعومين."
-            : "Your inbox imports automatically in batches, then checks for new mail every five minutes. Edits are local. Sending and attachments are unavailable."}
+            ? "تُزامَن رسائل Outlook تلقائيًا. افتح الرسالة لتنزيل مرفقاتها بعد الفحص."
+            : "Outlook inbox messages sync automatically. Open a message to download its scanned file attachments."}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -132,6 +133,12 @@ export function OutlookSettings() {
                       ? "يحتاج إعادة ربط"
                       : "Reconnect required"}
                 </p>
+                {account.syncStatus === "connected" && <>
+                  <OutlookBrowser accountId={account.id} ar={ar} />
+                  <Button variant="outline" disabled={pending} onClick={() => connect.mutate(true)}>
+                    {ar ? "السماح بإدارة التقويم وجهات الاتصال" : "Allow calendar and contact editing"}
+                  </Button>
+                </>}
                 <div className="flex flex-wrap gap-2">
                   <Button
                     disabled={
@@ -157,7 +164,7 @@ export function OutlookSettings() {
                 </div>
               </div>
             ))}
-            <Button disabled={pending || !status.data.configured} onClick={() => connect.mutate()}>
+            <Button disabled={pending || !status.data.configured} onClick={() => connect.mutate(false)}>
               {ar ? "ربط حساب Microsoft" : "Connect Microsoft account"}
             </Button>
           </>

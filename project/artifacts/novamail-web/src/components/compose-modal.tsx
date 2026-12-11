@@ -1,3 +1,5 @@
+import { useAuth } from "@/hooks/use-auth";
+import { queueMail } from "@/lib/outlook-outbox";
 import React from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -179,7 +181,8 @@ export function ComposeModal({
   inReplyTo,
   references,
 }: ComposeModalProps) {
-  const { t } = useI18n();
+  const { user } = useAuth();
+  const { t, locale } = useI18n();
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
@@ -552,9 +555,31 @@ export function ComposeModal({
       return;
     }
 
-    setIsUploading(selectedFiles.length > 0);
+    setIsUploading(selectedFiles.length > 0 || (sendNow && !navigator.onLine));
 
     try {
+      const commonData = {
+        senderAccountId: sender === "local" ? null : sender,
+        to: recipients.map((email) => ({ email })),
+        cc: ccRecipients.map((email) => ({ email })),
+        bcc: bccRecipients.map((email) => ({ email })),
+        subject,
+        bodyHtml: bodyHtml || `<p>${escapeHtml(bodyText).replace(/\n/g, "<br/>")}</p>`,
+        bodyText,
+        attachments: savedAttachments,
+        replyToId: replyToId || undefined,
+        inReplyTo: inReplyTo || undefined,
+        references,
+        scheduledAt: plannedDate ? plannedDate.toISOString() : undefined,
+        undoDelaySeconds: plannedDate ? undefined : undoDelaySeconds,
+      };
+
+      if (sendNow && !navigator.onLine && user && senderAccounts.some(account => account.id === sender && account.provider === "outlook")) {
+        await queueMail(user.id, commonData, selectedFiles, draftId ?? undefined);
+        toast({title: locale.startsWith("ar") ? "حُفظت الرسالة للإرسال عند عودة الاتصال" : "Queued until you are online"});
+        clearAndClose(true);
+        return;
+      }
       const uploadResults =
         selectedFiles.length > 0
           ? await Promise.allSettled(selectedFiles.map(uploadAttachment))
@@ -588,22 +613,7 @@ export function ComposeModal({
         throw firstUploadError ?? new Error("One or more attachments failed to upload");
       }
 
-      const commonData = {
-        senderAccountId: sender === "local" ? null : sender,
-        to: recipients.map((email) => ({ email })),
-        cc: ccRecipients.map((email) => ({ email })),
-        bcc: bccRecipients.map((email) => ({ email })),
-        subject,
-        bodyHtml: bodyHtml || `<p>${escapeHtml(bodyText).replace(/\n/g, "<br/>")}</p>`,
-        bodyText,
-        attachments,
-        replyToId: replyToId || undefined,
-        inReplyTo: inReplyTo || undefined,
-        references,
-        scheduledAt: plannedDate ? plannedDate.toISOString() : undefined,
-        undoDelaySeconds: plannedDate ? undefined : undoDelaySeconds,
-      };
-
+      commonData.attachments = attachments;
       let savedEmail: {
         id?: string;
         threadId?: string | null;

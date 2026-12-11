@@ -10,6 +10,7 @@ import { fetchWithTimeout } from "../../lib/http-timeout.js";
 export const CALLBACK_PATH = "/api/auth/microsoft/callback";
 export const SCOPES =
   "offline_access https://graph.microsoft.com/User.Read https://graph.microsoft.com/Mail.ReadWrite https://graph.microsoft.com/Mail.Send";
+export const ORGANIZER_SCOPES = SCOPES + " https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.ReadWrite";
 export const oauthError = (message: string, statusCode = 400) =>
   Object.assign(new Error(message), { statusCode });
 export function outlookConfig(env: NodeJS.ProcessEnv = process.env) {
@@ -99,12 +100,12 @@ export function unseal(value: string, purpose = "token"): string {
     throw oauthError("Invalid or expired Microsoft connection data");
   }
 }
-export function beginAuthorization(userId: string) {
+export function beginAuthorization(userId: string, organizer = false) {
   const config = outlookConfig();
   const state = randomBytes(32).toString("base64url");
   const verifier = randomBytes(32).toString("base64url");
   const cookie = seal(
-    JSON.stringify({ userId, state, verifier, expires: Date.now() + 600_000 }),
+    JSON.stringify({ userId, state, verifier, organizer, expires: Date.now() + 600_000 }),
     "oauth-cookie",
   );
   const params = new URLSearchParams({
@@ -112,7 +113,7 @@ export function beginAuthorization(userId: string) {
     redirect_uri: config.redirectUri,
     response_type: "code",
     response_mode: "query",
-    scope: SCOPES,
+    scope: organizer ? ORGANIZER_SCOPES : SCOPES,
     state,
     code_challenge: createHash("sha256").update(verifier).digest("base64url"),
     code_challenge_method: "S256",
@@ -128,6 +129,7 @@ export function verifyAuthorization(cookie: string, state: string) {
     userId: string;
     state: string;
     verifier: string;
+    organizer?: boolean;
     expires: number;
   };
   if (
@@ -177,7 +179,7 @@ export async function tokenRequest(fields: Record<string, string>): Promise<Toke
     throw oauthError("Microsoft returned invalid tokens", 502);
   return data;
 }
-export async function graphRequest<T>(path: string, token: string, write?: { method: "PATCH" | "POST"; body: object }): Promise<T> {
+export async function graphRequest<T>(path: string, token: string, write?: { method: "PATCH" | "POST"; body: object; etag?: string }): Promise<T> {
   const url = new URL(path, "https://graph.microsoft.com/v1.0/");
   if (
     url.origin !== "https://graph.microsoft.com" ||
@@ -194,6 +196,7 @@ export async function graphRequest<T>(path: string, token: string, write?: { met
       body: write ? JSON.stringify(write.body) : undefined,
       headers: {
         ...(write && { "content-type": "application/json" }),
+        ...(write?.etag && { "If-Match": write.etag }),
         authorization: `Bearer ${token}`,
         Prefer: 'outlook.body-content-type="text", IdType="ImmutableId"',
       },
@@ -207,5 +210,6 @@ export async function graphRequest<T>(path: string, token: string, write?: { met
       retryMs: Number.isFinite(retrySeconds) && retrySeconds > 0 ? retrySeconds * 1000 : 0,
     });
   }
+  if (response.status === 204 || response.status === 202) return undefined as T;
   return (await response.json()) as T;
 }

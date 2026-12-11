@@ -1,3 +1,4 @@
+import { OutlookFiles } from "./outlook-files";
 import { useEffect, useMemo, useState, type MouseEvent } from "react";
 import {
   Reply,
@@ -1358,6 +1359,9 @@ export function EmailDetail({ email, onReply, onReplyAll, onForward, onClose, cu
             )}
             </section>
 
+            {email.id.startsWith("outlook-") && email.labels?.includes("Attachments available in Outlook") && (
+              <OutlookFiles key={email.id} emailId={email.id} ar={locale.startsWith("ar")} />
+            )}
             {email.attachments && email.attachments.length > 0 && (
               <div className="novamail-reader-attachments mt-8 pt-6 border-t border-border">
                 <h4 className="text-sm font-semibold mb-4 text-foreground/80">
