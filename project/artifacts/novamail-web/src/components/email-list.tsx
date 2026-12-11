@@ -133,6 +133,24 @@ interface EmailListProps {
   currentFolder?: string;
 }
 
+function SenderCircle({ name, address }: { name?: string | null; address: string }) {
+  const label = name?.trim() || address.trim();
+  const initial = label.match(/[\p{L}\p{N}]/u)?.[0]?.toUpperCase() || "?";
+  const colors = ["#61469b", "#226956", "#9b4933", "#365e98", "#834267", "#53672d"];
+  let hash = 0;
+  for (const char of (address || label).trim().toLowerCase()) {
+    hash = (Math.imul(hash, 31) + char.charCodeAt(0)) >>> 0;
+  }
+  return (
+    <span aria-hidden="true" style={{
+      display: "inline-flex", width: "1.75rem", height: "1.75rem",
+      alignItems: "center", justifyContent: "center", borderRadius: "50%",
+      marginInlineEnd: "0.45rem", verticalAlign: "middle", color: "white",
+      backgroundColor: colors[hash % colors.length], fontWeight: 600,
+    }}>{initial}</span>
+  );
+}
+
 export function EmailList({
   compact = false,
   emails,
@@ -550,6 +568,7 @@ export function EmailList({
                           : "font-medium text-foreground/80",
                       )}
                     >
+                      <SenderCircle name={email.from.name} address={email.from.email} />
                       {email.from.name || email.from.email}
                     </span>
                   </div>

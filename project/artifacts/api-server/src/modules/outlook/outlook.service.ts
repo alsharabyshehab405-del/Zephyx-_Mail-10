@@ -278,7 +278,8 @@ export function importedMessage(userId: string, accountId: string, message: Outl
     createdAt: Number.isNaN(received.getTime()) ? new Date() : received,
   };
 }
-const POLL_MS = 5 * 60_000;
+const POLL_MS = 5_000;
+const SYNC_RETRY_MS = 5 * 60_000;
 
 type DeltaPage = {
   value: (OutlookMessage & { "@removed"?: unknown })[];
@@ -366,7 +367,7 @@ async function syncPage(manual?: { userId: string; accountId: string }) {
     } catch (error) {
       const failure = error as { graphStatus?: number; retryMs?: number; statusCode?: number };
       await tx.update(accounts).set({
-        outlookSyncDueAt: new Date(Date.now() + Math.max(POLL_MS, failure.retryMs ?? 0)),
+        outlookSyncDueAt: new Date(Date.now() + Math.max(SYNC_RETRY_MS, failure.retryMs ?? 0)),
         ...(failure.graphStatus === 410 ? { outlookSyncCursor: null, lastSyncedAt: null } : {}),
         ...(failure.statusCode === 401 ? { syncStatus: "revoked" } : {}),
         updatedAt: new Date(),
