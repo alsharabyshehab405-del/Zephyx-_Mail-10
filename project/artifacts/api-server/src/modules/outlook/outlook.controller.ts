@@ -2,7 +2,7 @@ import { editorKind, itemKey, readEditor, saveEditor } from "./outlook-edit.js";
 import { browseMailbox } from "./outlook-browser.js";
 import { listOutlookFiles, downloadOutlookFile } from "./outlook-files.js";
 import { Router, type Request, type Response } from "express";
-import { requireAuth, type AuthenticatedRequest } from "../../middlewares/auth.js";
+import { requireAuth } from "../../middlewares/auth.js";
 import { createAuthRateLimit } from "../../middlewares/rate-limit.js";
 import {
   beginAuthorization,
@@ -20,6 +20,13 @@ import {
   moveOutlookToFolder,
   syncOutlook,
 } from "./outlook.service.js";
+function ownerId(req: object): string {
+  const user: unknown = "user" in req ? req.user : undefined;
+  if (user && typeof user === "object" && "sub" in user &&
+      typeof user.sub === "string" && user.sub.trim()) return user.sub;
+  throw Object.assign(new Error("Authentication required"), { statusCode: 401 });
+}
+
 const COOKIE = "zephyx_microsoft_oauth";
 const cookieOptions = () => ({
   httpOnly: true,
@@ -80,21 +87,21 @@ export function outlookRouter() {
   router.use(requireAuth);
   router.get("/status", async (req, res) => {
     try {
-      res.json(await outlookStatus((req as AuthenticatedRequest).user.sub));
+      res.json(await outlookStatus(ownerId(req)));
     } catch (error) {
       failure(res, error);
     }
   });
   router.get("/accounts/:accountId/editor/:kind/:id", async (req, res) => {
     try {
-      const token = await mailboxToken((req as AuthenticatedRequest).user.sub, req.params.accountId);
+      const token = await mailboxToken(ownerId(req), req.params.accountId);
       res.setHeader("Cache-Control", "private, no-store");
       res.json(await readEditor(token, editorKind(req.params.kind), req.params.id));
     } catch (error) { failure(res, error); }
   });
   router.post("/accounts/:accountId/editor/:kind", async (req, res) => {
     try {
-      const token = await mailboxToken((req as AuthenticatedRequest).user.sub, req.params.accountId);
+      const token = await mailboxToken(ownerId(req), req.params.accountId);
       await saveEditor(token, editorKind(req.params.kind), req.body.id, req.body.fields, req.body.etag);
       res.sendStatus(204);
     } catch (error) { failure(res, error); }
@@ -103,14 +110,14 @@ export function outlookRouter() {
     try {
       const action = req.body.action;
       if (!["accept", "decline", "tentativelyAccept"].includes(action)) { res.sendStatus(400); return; }
-      const token = await mailboxToken((req as AuthenticatedRequest).user.sub, req.params.accountId);
+      const token = await mailboxToken(ownerId(req), req.params.accountId);
       await graphRequest("me/events/" + itemKey(req.body.id) + "/" + action, token, { method: "POST", body: { sendResponse: true } });
       res.sendStatus(204);
     } catch (error) { failure(res, error); }
   });
   router.post("/accounts/:accountId/move", async (req, res) => {
     try {
-      const userId = (req as AuthenticatedRequest).user.sub;
+      const userId = ownerId(req);
       const accountId = req.params.accountId;
       await moveOutlookToFolder(userId, accountId, req.body.id, req.body.folder);
       res.sendStatus(204);
@@ -123,7 +130,7 @@ export function outlookRouter() {
       return;
     }
     try {
-      const token = await mailboxToken((req as AuthenticatedRequest).user.sub, req.params.accountId);
+      const token = await mailboxToken(ownerId(req), req.params.accountId);
       const result = await graphRequest<{ id: string }>("me/mailFolders", token, {
         method: "POST", body: { displayName: name.trim() },
       });
@@ -138,7 +145,7 @@ export function outlookRouter() {
         res.status(400).json({ error: "Invalid mailbox options" });
         return;
       }
-      const token = await mailboxToken((req as AuthenticatedRequest).user.sub, req.params.accountId);
+      const token = await mailboxToken(ownerId(req), req.params.accountId);
       res.setHeader("Cache-Control", "private, no-store");
       res.json(await browseMailbox(token, req.params.view, folder, String(req.query.q ?? ""), cursor));
     } catch (error) {
@@ -151,7 +158,7 @@ export function outlookRouter() {
   });
   router.get("/messages/:id/files", async (req, res) => {
     try {
-      const access = await outlookMessageAccess((req as AuthenticatedRequest).user.sub, req.params.id);
+      const access = await outlookMessageAccess(ownerId(req), req.params.id);
       res.setHeader("Cache-Control", "private, no-store");
       res.json(await listOutlookFiles(access.messageId, access.token));
     } catch (error) { failure(res, error); }
@@ -160,7 +167,7 @@ export function outlookRouter() {
     try {
       const id = req.params.fileId;
       if (id === "." || id === "..") throw Object.assign(new Error("Invalid attachment"), { statusCode: 400 });
-      const access = await outlookMessageAccess((req as AuthenticatedRequest).user.sub, req.params.id);
+      const access = await outlookMessageAccess(ownerId(req), req.params.id);
       const contents = await downloadOutlookFile(access.messageId, id, access.token);
       res.set({ "Content-Disposition": "attachment", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" });
       res.type("application/octet-stream").send(contents);
@@ -169,7 +176,7 @@ export function outlookRouter() {
   router.use(createAuthRateLimit({ max: 10, windowMs: 600_000 }));
   router.post("/connect", (req, res) => {
     try {
-      const authorization = beginAuthorization((req as AuthenticatedRequest).user.sub, req.body?.organizer === true);
+      const authorization = beginAuthorization(ownerId(req), req.body?.organizer === true);
       res.setHeader("Cache-Control", "no-store");
       res.cookie(COOKIE, authorization.cookie, { ...cookieOptions(), maxAge: 600_000 });
       res.json({ url: authorization.url });
@@ -183,7 +190,7 @@ export function outlookRouter() {
       return;
     }
     try {
-      res.json(await syncOutlook((req as AuthenticatedRequest).user.sub, req.body.accountId));
+      res.json(await syncOutlook(ownerId(req), req.body.accountId));
     } catch (error) {
       failure(res, error);
     }
@@ -194,7 +201,7 @@ export function outlookRouter() {
       return;
     }
     try {
-      await disconnectOutlook((req as AuthenticatedRequest).user.sub, req.query.accountId);
+      await disconnectOutlook(ownerId(req), req.query.accountId);
       res.sendStatus(204);
     } catch (error) {
       failure(res, error);

@@ -31,7 +31,10 @@ export async function sendLargeOutlook(from: string, token: string, message: Out
       AttachmentItem: { attachmentType: "file", name: file.filename, size, contentType: file.contentType },
     });
     check(session);
-    const url = new URL((await session.json()).uploadUrl);
+    const data: unknown = await session.json();
+    if (!data || typeof data !== "object" || !("uploadUrl" in data) || typeof data.uploadUrl !== "string")
+      throw oauthError("Missing Microsoft upload URL", 502);
+    const url = new URL(data.uploadUrl);
     if (url.protocol !== "https:" || url.username || url.password) throw oauthError("Invalid Microsoft upload session", 502);
     for (let start = 0; start < size; start += chunkSize) {
       const end = Math.min(start + chunkSize, size);
@@ -40,8 +43,12 @@ export async function sendLargeOutlook(from: string, token: string, message: Out
       }, body: new Uint8Array(file.content.subarray(start, end)) });
       check(response);
       if (end < size) {
-        const progress = await response.json();
-        if (Number(progress.nextExpectedRanges?.[0]?.split("-")[0]) !== end) throw oauthError("Unexpected Outlook upload offset", 502);
+        const progress: unknown = await response.json();
+        const ranges: unknown = progress && typeof progress === "object" && "nextExpectedRanges" in progress
+          ? progress.nextExpectedRanges : undefined;
+        const range: unknown = Array.isArray(ranges) ? ranges[0] : undefined;
+        if (typeof range !== "string" || !/^\d+(-\d*)?$/.test(range) || Number(range.split("-")[0]) !== end)
+          throw oauthError("Unexpected Outlook upload offset", 502);
       } else if (response.status !== 201) throw oauthError("Incomplete Outlook attachment", 502);
     }
   }
