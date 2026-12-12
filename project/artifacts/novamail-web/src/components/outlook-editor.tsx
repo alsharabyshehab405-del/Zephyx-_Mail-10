@@ -1,3 +1,4 @@
+import { MailMemory } from "./mail-memory";
 import { useI18n } from "@/hooks/use-i18n";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -36,6 +37,8 @@ export function OutlookEditor({ base, kind, id, close, saved }: {
       <input className="block w-full rounded border bg-background p-2" type={["start","end"].includes(key) ? "datetime-local" : "text"}
         step="1" value={fields[key] ?? ""} onChange={e => setFields({...fields,[key]:e.target.value})} />}
     </label>)}
+    {kind==="drafts" && <MailMemory read={()=>({id:"current-draft",role:"draft",
+      subject:fields.subject||"",text:fields.body||"",provider:"Outlook"})}/>}
     {source.isError && <p role="alert">{t("provider.failed")} <bdi>{source.error.message}</bdi></p>}
     {save.isError && <p role="alert">{t("provider.failed")} <bdi>{save.error.message}</bdi></p>}
     <Button type="submit" disabled={save.isPending || Boolean(id && !original)}>{t("common.save")}</Button>

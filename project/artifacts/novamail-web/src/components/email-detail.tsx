@@ -1,3 +1,4 @@
+import { MailMemory } from "./mail-memory";
 import { FileMessage } from "@/pages/organizer";
 import { MailTranslation } from "./mail-translation";
 import { MailText } from "./mail-text";
@@ -1363,6 +1364,12 @@ export function EmailDetail({ zephyx, providerView = false, email, onReply, onRe
               </section>
             ) : null}
 
+            {email.bodyText?.trim() && <MailMemory key={"memory-"+email.id} read={()=>({
+              thread:(email as unknown as {thread?:unknown}).thread,
+              id:email.id, local:/^[0-9a-f-]{36}$/i.test(email.id), subject:email.subject||"",sender:email.from.email,
+              text:email.bodyText||"",date:new Date(email.createdAt).toISOString(),
+              role:String(email.folder)==="sent"?"sent":String(email.folder)==="drafts"?"draft":"received",files:!!email.attachments?.length
+            })}/>}
             <MailTranslation key={email.id} text={email.bodyText}>
             <section className="novamail-reader-body-card" onClick={handleBodyLinkClick}>
             {providerView && (email.id.startsWith("outlook-") || !email.bodyHtml) && email.bodyText ? (

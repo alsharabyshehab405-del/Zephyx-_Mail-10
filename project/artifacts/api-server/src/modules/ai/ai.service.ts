@@ -25,7 +25,7 @@ function cleanText(value: unknown): string {
   return typeof value === "string" ? value.replace(/\u0000/g, "").trim() : "";
 }
 
-async function generateText(systemInstruction: string, userPrompt: string, options: { scopeKey: string; consentGranted: boolean; translation?: boolean }): Promise<string> {
+export async function generateText(systemInstruction: string, userPrompt: string, options: { scopeKey: string; consentGranted: boolean; translation?: boolean; memory?: boolean }): Promise<string> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     throw Object.assign(new Error("AI service is not configured"), { statusCode: 503 });
@@ -46,7 +46,7 @@ async function generateText(systemInstruction: string, userPrompt: string, optio
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemInstruction }] },
           contents: [{ role: "user", parts: [{ text: userPrompt }] }],
-          generationConfig: { temperature: 0.35, maxOutputTokens: options.translation ? 8192 : 900 },
+          generationConfig: options.memory ? { temperature: 0.1, responseMimeType: "application/json", maxOutputTokens: 8192 } : { temperature: 0.35, maxOutputTokens: options.translation ? 8192 : 900 },
         }),
       });
 
@@ -59,7 +59,7 @@ async function generateText(systemInstruction: string, userPrompt: string, optio
         throw providerHttpError(response.status);
       }
 
-      if (options.translation && data.candidates?.[0]?.finishReason !== "STOP") {
+      if ((options.translation || options.memory) && data.candidates?.[0]?.finishReason !== "STOP") {
         throw emptyProviderOutputError();
       }
       const text = data.candidates?.[0]?.content?.parts?.map((part) => part.text ?? "").join("").trim() ?? "";

@@ -1,3 +1,4 @@
+import { scanNext } from "./modules/ai/memory-auto.js";
 import app from "./app.js";
 import { pool } from "@workspace/db";
 import { logger } from "./lib/logger.js";
@@ -40,10 +41,23 @@ function startSync() {
 }
 if (isOutlookConfigured()) startSync();
 
+let memoryTimer:ReturnType<typeof setTimeout>|undefined;
+let memoryWork:Promise<void>|undefined;
+function startMemory(){
+  memoryWork=(async()=>{
+    let delay=30000;
+    try{if(await scanNext())delay=2000;}
+    catch{logger.warn("Zephyx Memory scan unavailable");delay=60000;}
+    if(!shuttingDown)memoryTimer=setTimeout(startMemory,delay);
+  })();
+}
+if(process.env.GEMINI_API_KEY?.trim())memoryTimer=setTimeout(startMemory,15000);
+
 async function gracefulShutdown(signal: string): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
   clearTimeout(syncTimer);
+  clearTimeout(memoryTimer);
   logger.info({ signal }, "Graceful shutdown started");
   const forceExit = setTimeout(() => {
     logger.error("Graceful shutdown timed out");
@@ -53,7 +67,7 @@ async function gracefulShutdown(signal: string): Promise<void> {
   server.close(async (error) => {
     if (error) logger.error({ err: error }, "HTTP server close failed");
     try {
-      await activeSync;
+      await Promise.all([activeSync,memoryWork]);
       await pool.end();
       clearTimeout(forceExit);
       process.exit(error ? 1 : 0);

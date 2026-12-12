@@ -1,3 +1,4 @@
+import { MailMemory } from "./mail-memory";
 import { MailTranslation } from "./mail-translation";
 import { MailText } from "./mail-text";
 import { useI18n } from "@/hooks/use-i18n";
@@ -59,6 +60,8 @@ function MailRow({ item, accountId }: { item: Entry; accountId: string }) {
         </DialogDescription>
         {body.isLoading && <p role="status">{t("common.loading")}</p>}
         {body.isError && <Button type="button" onClick={() => void body.refetch()}>{t("common.retry")}</Button>}
+        {body.data?.text && <MailMemory read={()=>({id:item.id,subject:title,text:body.data?.text||"",
+          sender:name,date:item.date,provider:"Outlook",role:"unknown",files:body.data?.files})}/>}
         {body.data && <MailTranslation key={item.id} text={body.data.text}><article dir="auto" className="min-w-0 whitespace-pre-wrap leading-7 [overflow-wrap:anywhere]">
           {body.data.text ? <MailText text={body.data.text} /> : t("provider.emptyBody")}
         </article></MailTranslation>}

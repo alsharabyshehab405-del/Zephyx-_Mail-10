@@ -115,7 +115,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </Link>
         </div>
         <div className="flex flex-wrap gap-1 border-b border-slate-700 pb-2 text-sm">
-          {([["folders","inbox.folders"],["contacts","provider.contacts"],["outbox","provider.outbox"]] as const).map(([path,label])=>
+          {([["memory","memory.title"],["folders","inbox.folders"],["contacts","provider.contacts"],["outbox","provider.outbox"]] as const).map(([path,label])=>
             <Link key={path} className="rounded-lg px-2 py-2 hover:bg-violet-500/15" href={"/"+path}>{t(label)}</Link>)}
         </div>
         {navItems.map((item) => {

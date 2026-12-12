@@ -1,3 +1,4 @@
+import { MailMemory, checkBeforeSend } from "./mail-memory";
 import { isRtlLocale } from "@/lib/i18n-config";
 import { useAuth } from "@/hooks/use-auth";
 import { queueMail } from "@/lib/outlook-outbox";
@@ -505,7 +506,9 @@ export function ComposeModal({
     }
   }, [cancelEmailMutation, invalidateEmailLists, toast, undoToast]);
 
+  const sendingMemory=React.useRef(false);
   const handleSaveOrSend = async (values: ComposeValues, sendNow: boolean) => {
+    if(sendingMemory.current)return;
     form.clearErrors();
 
     const recipientText = values.to?.trim() || "";
@@ -556,9 +559,14 @@ export function ComposeModal({
       return;
     }
 
-    setIsUploading(selectedFiles.length > 0 || (sendNow && !navigator.onLine));
+    sendingMemory.current=true;
+    setIsUploading(true);
 
     try {
+      if(sendNow && !await checkBeforeSend({text:bodyText,files:!!(selectedFiles.length||savedAttachments.length),reply:replyToId,locale},t))return;
+      if(sendNow && plannedDate && plannedDate.getTime()<=Date.now()){
+        toast({title:t("email.futureDateRequired"),variant:"destructive"});return;
+      }
       const commonData = {
         senderAccountId: sender === "local" ? null : sender,
         to: recipients.map((email) => ({ email })),
@@ -705,6 +713,7 @@ export function ComposeModal({
         variant: "destructive",
       });
     } finally {
+      sendingMemory.current=false;
       setIsUploading(false);
     }
   };
@@ -1111,6 +1120,9 @@ export function ComposeModal({
                 />
               </div>
 
+              <MailMemory read={()=>({id:"current-draft",role:"draft",subject:form.getValues("subject")||"",
+                text:editorRef.current?.innerText||stripHtml(form.getValues("bodyText")||""),
+                files:!!(selectedFiles.length || savedAttachments.length)})}/>
               {(savedAttachments.length > 0 || selectedFiles.length > 0) && (
                 <div className="novamail-compose-attachments border-t px-3 py-2 max-h-40 overflow-y-auto">
                   <div className="flex flex-col gap-2">

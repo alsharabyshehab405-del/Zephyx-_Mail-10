@@ -1,3 +1,6 @@
+import { memoryAction } from "./memory-auto.js";
+import { assertMailboxScopeConfigured } from "../emails/mailbox-scope.js";
+import { analyzeMemory, findMemory } from "./memory.js";
 import { Router } from "express";
 import { requireAuth, type AuthenticatedRequest } from "../../middlewares/auth.js";
 import { createAuthRateLimit } from "../../middlewares/rate-limit.js";
@@ -22,6 +25,20 @@ function errorStatus(error: unknown): number {
 export function aiRouter(): Router {
   const router = Router();
   router.use(requireAuth, aiRateLimit);
+
+  for (const action of ["search","review","settings","dashboard","forget","alerts","preflight","check-enabled","rank","mark","dismiss"]) {
+    router.post("/memory/"+action, async (req,res)=>{
+      res.set("Cache-Control","no-store");
+      try {
+        assertMailboxScopeConfigured(req.get("x-organization-id"));
+        const {sub}=(req as unknown as AuthenticatedRequest).user;
+        if(action!=="review" && action!=="search")return res.json(await memoryAction(sub,action,req.body??{}));
+        return res.json(action==="search" ? await findMemory(sub,req.body?.query) : await analyzeMemory(sub,req.body));
+      } catch(error:unknown) {
+        return res.status(errorStatus(error)).json({error:"Memory unavailable"});
+      }
+    });
+  }
 
   router.post("/translate-mail", async (req, res) => {
     res.set("Cache-Control", "no-store");

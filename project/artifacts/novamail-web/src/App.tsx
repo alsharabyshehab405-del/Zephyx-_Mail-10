@@ -1,3 +1,5 @@
+import { MemoryAlerts } from "@/components/memory-center";
+import MemoryPage from "@/components/mail-memory";
 import { OutlookOutbox } from "@/components/outlook-outbox";
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -60,6 +62,7 @@ function Router() {
       
       <Route path="/" component={RootPage} />
       
+      <Route path="/memory"><ProtectedRoute><MemoryPage/></ProtectedRoute></Route>
       <Route path="/contacts"><ProtectedRoute><Organizer key="contacts" view="contacts"/></ProtectedRoute></Route>
       <Route path="/folders"><ProtectedRoute><Organizer key="folders" view="folders"/></ProtectedRoute></Route>
       <Route path="/outbox"><ProtectedRoute><Organizer key="outbox" view="outbox"/></ProtectedRoute></Route>
@@ -142,7 +145,7 @@ function App() {
             <RealtimeBridge />
             <TooltipProvider>
               <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}>
-                <OutlookOutbox />
+                <OutlookOutbox /><MemoryAlerts />
                 <Router />
               </WouterRouter>
               <Toaster />
