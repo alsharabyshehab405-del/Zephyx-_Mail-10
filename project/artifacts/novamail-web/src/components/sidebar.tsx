@@ -114,6 +114,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <span className="size-2 rounded-full bg-rose-400" />Gmail
           </Link>
         </div>
+        <div className="flex flex-wrap gap-1 border-b border-slate-700 pb-2 text-sm">
+          {([["folders","inbox.folders"],["contacts","provider.contacts"],["outbox","provider.outbox"]] as const).map(([path,label])=>
+            <Link key={path} className="rounded-lg px-2 py-2 hover:bg-violet-500/15" href={"/"+path}>{t(label)}</Link>)}
+        </div>
         {navItems.map((item) => {
           const Icon = item.icon;
           const isFolderRoute = item.id === currentFolder && location.startsWith("/folder/");
@@ -156,7 +160,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   type="button"
                   key={folder.id}
-                  onClick={() => goTo(folder.id, `/f/${folder.id}`)}
+                  onClick={() => goTo(folder.id, `/folder/${encodeURIComponent(folder.id)}`)}
                   className={cn(
                     "w-full flex items-center justify-between px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors",
                     isActive ? "bg-slate-800 text-white" : "text-slate-400 hover:text-slate-100 hover:ring-1 hover:ring-slate-700/80",

@@ -106,6 +106,7 @@ function smartReasonKeys(signals: SmartSignals): string[] {
 }
 
 interface EmailListProps {
+  splitInbox?: boolean;
   composeAction?: React.ReactNode;
   compact?: boolean;
   emails: Email[];
@@ -153,6 +154,7 @@ function SenderCircle({ name, address }: { name?: string | null; address: string
 }
 
 export function EmailList({
+  splitInbox = false,
   composeAction,
   compact = false,
   emails,
@@ -229,9 +231,15 @@ export function EmailList({
     { id: "unread", labelKey: "smartUnread" },
   ];
 
+  const [priorityTab,setPriorityTab]=React.useState("all");
   const visibleEmails = React.useMemo(
-    () => emails.filter((email) => matchesSmartSection(email, smartSection)),
-    [emails, smartSection],
+    () => emails.filter((email) => {
+      if(!matchesSmartSection(email,smartSection))return false;
+      if(!splitInbox || priorityTab==="all")return true;
+      const s=getSmartSignals(email);
+      return (s.important || s.followUp || s.deadline || s.meeting) === (priorityTab==="focused");
+    }),
+    [emails, smartSection, splitInbox, priorityTab],
   );
 
   const handleCategoryChange = async (event: React.ChangeEvent<HTMLSelectElement>, email: Email) => {
@@ -481,6 +489,11 @@ export function EmailList({
           {categoryNotice ? <p className="text-xs font-medium text-primary" aria-live="polite">{categoryNotice}</p> : null}
       </div>
 
+      {splitInbox && <div className="flex shrink-0 justify-center gap-1 border-b">
+        {([["all","inbox.smartAll"],["focused","provider.focused"],["other","provider.other"]] as const).map(([id,label])=>
+          <button type="button" key={id} aria-pressed={priorityTab===id} onClick={()=>setPriorityTab(id)}
+            className={cn("min-h-11 border-b-2 px-3 text-sm",priorityTab===id?"border-primary font-semibold text-primary":"border-transparent text-muted-foreground")}>{t(label)}</button>)}
+      </div>}
       <ScrollArea className="min-h-0 flex-1">
         {isLoading ? (
           <div className="space-y-4 p-4">
@@ -577,7 +590,7 @@ export function EmailList({
                   </div>
 
                   <div className="flex flex-shrink-0 items-center gap-2">
-                    {email.attachments && email.attachments.length > 0 && (
+                    {((email.attachments?.length ?? 0) > 0 || email.labels?.includes("Attachments available in Outlook")) && (
                       <Paperclip className="h-3 w-3 text-muted-foreground" />
                     )}
 

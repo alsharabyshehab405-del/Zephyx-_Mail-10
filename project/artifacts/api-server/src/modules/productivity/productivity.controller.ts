@@ -1,3 +1,4 @@
+import { organizer } from "./organizer.js";
 import { Router } from "express";
 import { requireAuth, type AuthenticatedRequest } from "../../middlewares/auth.js";
 import {
@@ -41,6 +42,7 @@ function sendError(res: import("express").Response, error: unknown) {
 export function productivityRouter(): Router {
   const router = Router();
   router.use(requireAuth);
+  organizer(router);
 
   router.get("/accounts", async (req, res) => {
     try { return res.json(await listProductivityAccounts(userId(req))); } catch (error) { return sendError(res, error); }

@@ -44,5 +44,21 @@
   "failed": "Check the connection and permissions, then try again.",
   "select": "Choose an account",
   "days": "30 days",
-  "checkSent": "Check Sent Items before trying again."
+  "checkSent": "Check Sent Items before trying again.",
+  "originalText": "Show original",
+  "translationConsent": "By selecting Translate you agree to send the message text to Gemini without attachments. Some data may be masked. Translations can be inaccurate.",
+  "translationLimit": "Translation is limited to 12,000 characters.",
+  "noFolder": "No folder",
+  "addContact": "Add contact",
+  "displayName": "Name",
+  "parentFolder": "Parent folder",
+  "color": "Color",
+  "phone": "Phone",
+  "deleteItem": "Delete",
+  "confirmRemove": "Remove this item?",
+  "day": "Day",
+  "week": "Week",
+  "month": "Month",
+  "today": "Today",
+  "expiredSchedule": "Scheduled time passed. Review the message."
 }

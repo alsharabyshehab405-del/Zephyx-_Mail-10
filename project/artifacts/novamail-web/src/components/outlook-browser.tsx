@@ -1,3 +1,5 @@
+import { MailTranslation } from "./mail-translation";
+import { MailText } from "./mail-text";
 import { useI18n } from "@/hooks/use-i18n";
 import { isRtlLocale, formatLocaleDateTime, type Locale } from "@/lib/i18n-config";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -57,9 +59,9 @@ function MailRow({ item, accountId }: { item: Entry; accountId: string }) {
         </DialogDescription>
         {body.isLoading && <p role="status">{t("common.loading")}</p>}
         {body.isError && <Button type="button" onClick={() => void body.refetch()}>{t("common.retry")}</Button>}
-        {body.data && <article dir="auto" className="min-w-0 whitespace-pre-wrap leading-7 [overflow-wrap:anywhere]">
-          {body.data.text || (t("provider.emptyBody"))}
-        </article>}
+        {body.data && <MailTranslation key={item.id} text={body.data.text}><article dir="auto" className="min-w-0 whitespace-pre-wrap leading-7 [overflow-wrap:anywhere]">
+          {body.data.text ? <MailText text={body.data.text} /> : t("provider.emptyBody")}
+        </article></MailTranslation>}
         {body.data?.files && <OutlookFiles accountId={accountId} emailId={item.id} />}
       </DialogContent>
     </Dialog>

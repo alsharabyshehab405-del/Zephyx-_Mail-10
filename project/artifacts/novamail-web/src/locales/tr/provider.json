@@ -44,5 +44,21 @@
   "failed": "Bağlantıyı ve izinleri kontrol edip tekrar deneyin.",
   "select": "Hesap seçin",
   "days": "30 gün",
-  "checkSent": "Yeniden denemeden önce gönderilen iletileri kontrol edin."
+  "checkSent": "Yeniden denemeden önce gönderilen iletileri kontrol edin.",
+  "originalText": "Özgün metni göster",
+  "translationConsent": "Çevirerek metnin ekler olmadan Gemini’ye gönderilmesini kabul edersiniz. Bazı veriler gizlenebilir. Çeviride hatalar olabilir.",
+  "translationLimit": "En fazla 12.000 karakter.",
+  "noFolder": "Klasör yok",
+  "addContact": "Kişi ekle",
+  "displayName": "Ad",
+  "parentFolder": "Üst klasör",
+  "color": "Renk",
+  "phone": "Telefon",
+  "deleteItem": "Sil",
+  "confirmRemove": "Bu öğe kaldırılsın mı?",
+  "day": "Gün",
+  "week": "Hafta",
+  "month": "Ay",
+  "today": "Bugün",
+  "expiredSchedule": "Gönderim zamanı geçti. İletiyi kontrol edin."
 }

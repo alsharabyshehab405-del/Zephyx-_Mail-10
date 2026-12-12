@@ -1,7 +1,8 @@
+import { Link } from "wouter";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import { useI18n } from "@/hooks/use-i18n";
-import { discardQueued, flushQueued, queuedFor, type QueuedMail } from "@/lib/outlook-outbox";
+import { flushQueued, queuedFor, type QueuedMail } from "@/lib/outlook-outbox";
 
 export function OutlookOutbox() {
   const {user} = useAuth();
@@ -19,9 +20,9 @@ export function OutlookOutbox() {
     return () => { active=false;clearInterval(timer);window.removeEventListener("online",flush);window.removeEventListener("zephyx:outbox-change",refresh); };
   },[user?.id]);
   if (!user) return null;
-  return <>{items.filter(mail => mail.owner === user.id).map(mail =>
-    <div key={mail.id} role="status" className="flex items-center justify-between gap-2 px-3 py-1 text-sm">
-      <span>{mail.problem ? t("provider.checkSent") : t("provider.queued")} · {mail.payload.subject}</span>
-      <button onClick={() => void discardQueued(user.id,mail.id)}>{t("provider.remove")}</button>
-    </div>)}</>;
+  const mine=items.filter(mail=>mail.owner===user.id);
+  if(!mine.length)return null;
+  return <Link href="/outbox" className="block bg-primary/10 px-3 py-1 text-center text-sm text-primary">
+    {t("provider.outbox")} · {mine.length} — {mine.some(m=>m.problem)?t("provider.checkSent"):t("provider.queued")}
+  </Link>;
 }

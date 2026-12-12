@@ -161,7 +161,7 @@ export async function listCalendarEvents(userId: string, from?: string, to?: str
   addAccountCondition(conditions, calendarEventsTable, scope);
   const fromDate = parseQueryDate(from, "from");
   const toDate = parseQueryDate(to, "to");
-  if (fromDate) conditions.push(gte(calendarEventsTable.startsAt, fromDate));
+  if (fromDate) conditions.push(gt(calendarEventsTable.endsAt, fromDate));
   if (toDate) conditions.push(lte(calendarEventsTable.startsAt, toDate));
   return db.select().from(calendarEventsTable).where(and(...(conditions as Parameters<typeof and>))).orderBy(calendarEventsTable.startsAt).limit(1000);
 }

@@ -5,6 +5,7 @@ import {
   categorizeEmail,
   extractProductivityInsights,
   generateEmailDraft,
+  translateMail,
   summarizeEmailThread,
   type AiWriteOperation,
   type SummaryMode,
@@ -21,6 +22,16 @@ function errorStatus(error: unknown): number {
 export function aiRouter(): Router {
   const router = Router();
   router.use(requireAuth, aiRateLimit);
+
+  router.post("/translate-mail", async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    try {
+      const user = (req as unknown as AuthenticatedRequest).user;
+      return res.json(await translateMail(user.sub, req.body?.text, req.body?.target, req.body?.consentGranted === true));
+    } catch (error: unknown) {
+      return res.status(errorStatus(error)).json({ error: "Translation unavailable" });
+    }
+  });
 
   router.post("/write", async (req, res) => {
     try {

@@ -44,5 +44,21 @@
   "failed": "연결과 권한을 확인한 후 다시 시도하세요.",
   "select": "계정 선택",
   "days": "30일",
-  "checkSent": "다시 시도하기 전에 보낸 편지함을 확인하세요."
+  "checkSent": "다시 시도하기 전에 보낸 편지함을 확인하세요.",
+  "originalText": "원문 보기",
+  "translationConsent": "번역을 누르면 첨부 파일 없이 본문을 Gemini로 보내는 데 동의합니다. 일부 정보가 가려질 수 있으며 번역에 오류가 있을 수 있습니다.",
+  "translationLimit": "최대 12,000자까지 번역할 수 있습니다.",
+  "noFolder": "폴더 없음",
+  "addContact": "연락처 추가",
+  "displayName": "이름",
+  "parentFolder": "상위 폴더",
+  "color": "색상",
+  "phone": "전화",
+  "deleteItem": "삭제",
+  "confirmRemove": "이 항목을 삭제할까요?",
+  "day": "일",
+  "week": "주",
+  "month": "월",
+  "today": "오늘",
+  "expiredSchedule": "발송 시간이 지났습니다. 메시지를 확인하세요."
 }

@@ -479,10 +479,10 @@ export async function listEmails(userId: string, query: ListEmailsQuery) {
     throw Object.assign(new Error("dateFrom must be before dateTo"), { statusCode: 400 });
   }
 
-  if (query.hasAttachments === true) {
-    conditions.push(sql`jsonb_array_length(COALESCE(${emailsTable.attachments}, '[]'::jsonb)) > 0`);
-  } else if (query.hasAttachments === false) {
-    conditions.push(sql`jsonb_array_length(COALESCE(${emailsTable.attachments}, '[]'::jsonb)) = 0`);
+  if (typeof query.hasAttachments === "boolean") {
+    const withFiles = sql`(jsonb_array_length(COALESCE(${emailsTable.attachments}, '[]'::jsonb)) > 0
+      OR COALESCE(${emailsTable.labels}, '[]'::jsonb) @> '["Attachments available in Outlook"]'::jsonb)`;
+    conditions.push(query.hasAttachments ? withFiles : sql`NOT ${withFiles}`);
   }
 
   if (query.label?.trim()) {

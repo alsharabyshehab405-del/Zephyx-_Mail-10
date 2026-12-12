@@ -44,5 +44,21 @@
   "failed": "Comprueba la conexión y los permisos e inténtalo de nuevo.",
   "select": "Elige una cuenta",
   "days": "30 días",
-  "checkSent": "Revisa los enviados antes de volver a intentarlo."
+  "checkSent": "Revisa los enviados antes de volver a intentarlo.",
+  "originalText": "Ver original",
+  "translationConsent": "Al traducir, aceptas enviar el texto sin adjuntos a Gemini. Algunos datos pueden ocultarse. La traducción puede contener errores.",
+  "translationLimit": "Máximo de 12 000 caracteres.",
+  "noFolder": "Sin carpeta",
+  "addContact": "Añadir contacto",
+  "displayName": "Nombre",
+  "parentFolder": "Carpeta superior",
+  "color": "Color",
+  "phone": "Teléfono",
+  "deleteItem": "Eliminar",
+  "confirmRemove": "¿Quitar este elemento?",
+  "day": "Día",
+  "week": "Semana",
+  "month": "Mes",
+  "today": "Hoy",
+  "expiredSchedule": "La hora de envío pasó. Revisa el mensaje."
 }

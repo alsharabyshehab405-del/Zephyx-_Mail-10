@@ -20,7 +20,7 @@ import {
 } from "@workspace/api-client-react";
 import { useToast } from "@/hooks/use-toast";
 import { useI18n } from "@/hooks/use-i18n";
-import { listProductivityAccounts } from "@/lib/feature-api";
+import { featureRequest, listProductivityAccounts } from "@/lib/feature-api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   FileText,
@@ -191,6 +191,11 @@ export function ComposeModal({
     queryKey: ["productivity-accounts"],
     queryFn: listProductivityAccounts,
     enabled: open,
+  });
+  const listId = React.useId();
+  const addressBook = useQuery({
+    queryKey: ["organizer-contacts",user?.id], enabled: open && !!user, retry:false,
+    queryFn:()=>featureRequest<Array<{id:string;name:string;email:string;phone:string}>>("/productivity/organizer/contacts"),
   });
   const [chosenSender, setChosenSender] = React.useState<string | null>(null);
   React.useEffect(() => { if (!open) setChosenSender(null); }, [open]);
@@ -364,6 +369,7 @@ export function ComposeModal({
                 );
               })}
               <Input
+                list={listId+fieldName}
                 dir="ltr"
                 aria-label={label}
                 aria-invalid={
@@ -388,15 +394,9 @@ export function ComposeModal({
                 onKeyDown={(event) => handleRecipientKeyDown(event, fieldName)}
                 onBlur={() => commitRecipientInput(fieldName)}
               />
-              {recipientInputs[fieldName].trim() ? (
-                <p
-                  className="basis-full text-xs text-muted-foreground"
-                  role="status"
-                  aria-live="polite"
-                >
-                  {t("email.noContactsFound")} · {t("email.autocompleteUnavailable")}
-                </p>
-              ) : null}
+              <datalist id={listId+fieldName}>
+                {addressBook.data?.map(c=><option key={c.id} value={c.email}>{c.name}</option>)}
+              </datalist>
             </div>
           </FormControl>
           <FormMessage className="text-xs" />
@@ -575,7 +575,11 @@ export function ComposeModal({
         undoDelaySeconds: plannedDate ? undefined : undoDelaySeconds,
       };
 
-      if (sendNow && !navigator.onLine && user && senderAccounts.some(account => account.id === sender && account.provider === "outlook")) {
+      if (sendNow && !navigator.onLine && user) {
+        if (sender !== "local" && !senderAccounts.some(account => account.id === sender)) {
+          toast({title:t("workspace.accountSwitcher"),variant:"destructive"});
+          return;
+        }
         await queueMail(user.id, commonData, selectedFiles, draftId ?? undefined);
         toast({title: t("provider.queued")});
         clearAndClose(true);

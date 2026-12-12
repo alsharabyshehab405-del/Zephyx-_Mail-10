@@ -5,12 +5,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import React from "react";
 import { useLocation, useParams } from "wouter";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
-import { Menu, Plus, SquarePen, UserRound } from "lucide-react";
+import { CalendarDays, Folder, Users, Menu, Mail, MailOpen, Paperclip, SquarePen, UserRound } from "lucide-react";
 import { Sidebar } from "@/components/sidebar";
 import { EmailList } from "@/components/email-list";
 import { EmailDetail } from "@/components/email-detail";
 import { ComposeModal, type ComposeAttachment } from "@/components/compose-modal";
 import {
+  useListFolders,
   useListEmails,
   getEmail,
   getGetEmailQueryKey,
@@ -159,7 +160,9 @@ export default function Inbox({ mailbox }: { mailbox?: ScopedMailbox } = {}) {
   const { t, locale } = useI18n();
   const queryClient = useQueryClient();
   const moveEmailMutation = useMoveEmail();
-  const folderLabel = useFolderLabel(folder);
+  const originalLabel = useFolderLabel(folder);
+  const custom = useListFolders();
+  const folderLabel = custom.data?.find(row=>row.id===folder)?.name ?? originalLabel;
 
   const [selectedEmailId, setSelectedEmailId] = useState<string | null>(() => {
     if (mailbox || typeof window === "undefined") return null;
@@ -596,7 +599,8 @@ export default function Inbox({ mailbox }: { mailbox?: ScopedMailbox } = {}) {
   );
   const messageList = (
     <EmailList
-      composeAction={mailbox && <Button type="button" size="icon" className={cn("size-11 shrink-0 rounded-xl text-white", mailbox.provider === "outlook" ? "bg-blue-600 hover:bg-blue-700" : "bg-rose-600 hover:bg-rose-700")}
+      splitInbox={!mailbox && folder==="inbox"}
+      composeAction={(!!mailbox || compact) && <Button type="button" size="icon" className={cn("size-11 shrink-0 rounded-xl text-white", !mailbox ? "bg-primary hover:bg-primary/90" : mailbox.provider === "outlook" ? "bg-blue-600 hover:bg-blue-700" : "bg-rose-600 hover:bg-rose-700")}
         onClick={handleCompose} aria-label={t("inbox.compose")} title={t("inbox.compose")}><SquarePen /></Button>}
       compact={compact}
               emails={emails}
@@ -625,10 +629,11 @@ export default function Inbox({ mailbox }: { mailbox?: ScopedMailbox } = {}) {
               currentFolder={folder}
             />
   );
-  const reader = (
+  const detail = (
     <EmailDetail
-              key={mailbox ? selectedEmailId : undefined}
-              providerView={!!mailbox}
+              key={selectedEmailId}
+              providerView
+              zephyx={!mailbox}
               email={selectedEmailData || null}
               onReply={handleReply}
               onReplyAll={handleReplyAll}
@@ -638,11 +643,16 @@ export default function Inbox({ mailbox }: { mailbox?: ScopedMailbox } = {}) {
             />
   );
 
+  const reader = selectedEmailId && !selectedEmailData
+            ? <div className="grid h-full place-items-center" role="status">{readerError
+              ? <Button variant="outline" onClick={() => void retryReader()}>{t("common.retry")}</Button>
+              : t("common.loading")}</div>
+            : detail;
   const scopedList = listFailed ? <button className="m-auto rounded-xl border p-3" onClick={() => void retryList()}>
     {t("common.retry")}
   </button> : messageList;
   return (
-    <div className={mailbox ? "relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background" : "novamail-global-shell h-screen w-full flex flex-col overflow-hidden bg-background"} data-compact-mailbox={compact || undefined}>
+    <div data-provider={mailbox ? undefined : "zephyx"} dir={compact ? (isRtlLocale(locale) ? "rtl" : "ltr") : undefined} className={mailbox ? "relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background" : "novamail-global-shell h-screen w-full flex flex-col overflow-hidden bg-background"} data-compact-mailbox={compact || undefined}>
       {mailbox ? <div className="flex min-h-0 min-w-0 flex-1">
         <section ref={listPane} className={cn("relative flex min-h-0 min-w-0 flex-col", compact ? "flex-1" : "w-[42%] border-e", compact && selectedEmailId && "hidden")}>
           {scopedList}
@@ -652,11 +662,7 @@ export default function Inbox({ mailbox }: { mailbox?: ScopedMailbox } = {}) {
             <Button variant="ghost" className="h-11 gap-2" onClick={closeSelectedEmail}>{isRtlLocale(locale) ? "→" : "←"} {t("inbox.backToList")}</Button>
             <span dir="ltr" className="px-2 text-sm font-semibold text-muted-foreground">{mailbox.provider === "outlook" ? "Outlook" : "Gmail"}</span>
           </div>}
-          <div className="min-h-0 flex-1">{selectedEmailId && !selectedEmailData
-            ? <div className="grid h-full place-items-center" role="status">{readerError
-              ? <Button variant="outline" onClick={() => void retryReader()}>{t("common.retry")}</Button>
-              : t("common.loading")}</div>
-            : reader}</div>
+          <div className="min-h-0 flex-1">{reader}</div>
         </section>}
       </div> : <>
       {selectedEmailData?.id === pushLink.get("email") && selectedEmailData && pushLink.has("pushAction") && (
@@ -705,7 +711,21 @@ export default function Inbox({ mailbox }: { mailbox?: ScopedMailbox } = {}) {
                 <PopoverContent className="mailbox-popover" collisionPadding={8} aria-label={t("workspace.accountSwitcher")}>{contextControls}</PopoverContent>
               </Popover>
             </header>
-            {messageList}
+            {scopedList}
+            <nav className="grid shrink-0 grid-cols-6 border-t bg-card pt-1 [padding-bottom:max(4px,env(safe-area-inset-bottom))]" aria-label={t("provider.mail")}>
+              {([
+                [Mail, "provider.mail", !unreadOnly && hasAttachments === undefined, () => { setUnreadOnly(false); setHasAttachments(undefined); }],
+                [MailOpen, "inbox.unread", unreadOnly, () => setUnreadOnly(v => !v)],
+                [Paperclip, "email.attachments", hasAttachments === true, () => setHasAttachments(v => v ? undefined : true)],
+                [Folder, "inbox.folders", false, () => setLocation("/folders")],
+                [CalendarDays, "navigation.calendar", false, () => setLocation("/calendar")],
+                [Users, "provider.contacts", false, () => setLocation("/contacts")],
+              ] as const).map(([Icon, label, active, toggle]) =>
+                <button key={label} type="button" aria-pressed={active} onClick={toggle}
+                  className={cn("flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-0.5 text-[11px] [overflow-wrap:anywhere]", active ? "bg-primary/10 font-semibold text-primary" : "text-muted-foreground")}>
+                  <Icon className="size-5"/>{t(label)}
+                </button>)}
+            </nav>
           </section>
           {selectedEmailId && (
             <section className="absolute inset-0 flex min-w-0 flex-col bg-background">
@@ -717,9 +737,6 @@ export default function Inbox({ mailbox }: { mailbox?: ScopedMailbox } = {}) {
               <div className="min-h-0 flex-1">{reader}</div>
             </section>
           )}
-          {!mobileSidebarOpen && !isComposeOpen && (
-            <Button onClick={handleCompose} aria-label={t("inbox.compose")} className="mailbox-compose-fab"><Plus /></Button>
-          )}
         </main>
       ) : (
         <div className="min-h-0 flex-1 flex overflow-hidden">
@@ -730,7 +747,7 @@ export default function Inbox({ mailbox }: { mailbox?: ScopedMailbox } = {}) {
             <ResizableHandle />
             <ResizablePanel defaultSize={35} minSize={30} maxSize={45} className="flex min-h-0 flex-col">
               <div className="border-b border-border/60 p-3">{contextControls}</div>
-              {messageList}
+              {scopedList}
             </ResizablePanel>
             <ResizableHandle />
             <ResizablePanel defaultSize={45}>{reader}</ResizablePanel>

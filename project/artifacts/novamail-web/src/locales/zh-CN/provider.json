@@ -44,5 +44,21 @@
   "failed": "请检查连接和权限后重试。",
   "select": "选择账户",
   "days": "30 天",
-  "checkSent": "重试前请检查已发送邮件。"
+  "checkSent": "重试前请检查已发送邮件。",
+  "originalText": "查看原文",
+  "translationConsent": "点击翻译即表示您同意将邮件正文发送给 Gemini，不含附件。部分信息可能被隐藏，翻译可能有误。",
+  "translationLimit": "最多翻译 12,000 个字符。",
+  "noFolder": "无文件夹",
+  "addContact": "添加联系人",
+  "displayName": "名称",
+  "parentFolder": "上级文件夹",
+  "color": "颜色",
+  "phone": "电话",
+  "deleteItem": "删除",
+  "confirmRemove": "移除此项？",
+  "day": "日",
+  "week": "周",
+  "month": "月",
+  "today": "今天",
+  "expiredSchedule": "已过发送时间，请检查邮件。"
 }

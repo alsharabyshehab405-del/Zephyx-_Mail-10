@@ -44,5 +44,21 @@
   "failed": "Periksa koneksi dan izin, lalu coba lagi.",
   "select": "Pilih akun",
   "days": "30 hari",
-  "checkSent": "Periksa pesan terkirim sebelum mencoba lagi."
+  "checkSent": "Periksa pesan terkirim sebelum mencoba lagi.",
+  "originalText": "Lihat teks asli",
+  "translationConsent": "Dengan menerjemahkan, Anda setuju mengirim teks tanpa lampiran ke Gemini. Sebagian data dapat disamarkan. Terjemahan bisa keliru.",
+  "translationLimit": "Maksimal 12.000 karakter.",
+  "noFolder": "Tanpa folder",
+  "addContact": "Tambah kontak",
+  "displayName": "Nama",
+  "parentFolder": "Folder induk",
+  "color": "Warna",
+  "phone": "Telepon",
+  "deleteItem": "Hapus",
+  "confirmRemove": "Hapus item ini?",
+  "day": "Hari",
+  "week": "Minggu",
+  "month": "Bulan",
+  "today": "Hari ini",
+  "expiredSchedule": "Waktu kirim terlewat. Periksa pesan."
 }

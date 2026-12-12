@@ -30,7 +30,10 @@ async function persist(mail:QueuedMail) {
 }
 export async function queueMail(owner:string,payload:Payload,files:File[],draftId?:string) {
   if (!navigator.locks) throw new Error("This browser cannot queue offline mail safely");
-  await persist({ id:crypto.randomUUID(),owner,payload,files,draftId });
+  await navigator.locks.request(lockName(owner),async ()=>{
+    if(draftId && (await queuedFor(owner)).some(m=>m.draftId===draftId))throw new Error("Draft already queued");
+    await persist({ id:crypto.randomUUID(),owner,payload,files,draftId });
+  });
 }
 const lockName = (owner:string) => "zephyx-outlook-delivery-" + owner;
 export async function discardQueued(owner:string,id:string) {
@@ -46,6 +49,11 @@ export async function flushQueued(owner:string) {
     if (!lock) return;
     for (const mail of await queuedFor(owner)) {
       if (mail.problem) continue;
+      // Draft PATCH does not support replay after an ambiguous network failure.
+      if(mail.started && mail.draftId) { mail.problem="Check Sent"; await persist(mail); continue; }
+      if(mail.payload.scheduledAt && Date.parse(String(mail.payload.scheduledAt))<=Date.now()){
+        mail.problem="Schedule elapsed";await persist(mail);continue;
+      }
       const headers = {"X-Zephyx-Outbox-Owner":owner};
       try {
         while (mail.files.length) {

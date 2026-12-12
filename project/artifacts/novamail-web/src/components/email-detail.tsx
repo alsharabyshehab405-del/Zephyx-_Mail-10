@@ -1,3 +1,6 @@
+import { FileMessage } from "@/pages/organizer";
+import { MailTranslation } from "./mail-translation";
+import { MailText } from "./mail-text";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { isRtlLocale } from "@/lib/i18n-config";
 import { OutlookFiles } from "./outlook-files";
@@ -58,6 +61,7 @@ import { categorizeEmail, createCalendarEvent, createFollowUp, createTask, getAi
 
 interface EmailDetailProps {
   providerView?: boolean;
+  zephyx?: boolean;
   email: Email | null;
   onReply: (email: Email) => void;
   onReplyAll: (email: Email) => void;
@@ -66,7 +70,7 @@ interface EmailDetailProps {
   currentFolder?: string;
 }
 
-export function EmailDetail({ providerView = false, email, onReply, onReplyAll, onForward, onClose, currentFolder }: EmailDetailProps) {
+export function EmailDetail({ zephyx, providerView = false, email, onReply, onReplyAll, onForward, onClose, currentFolder }: EmailDetailProps) {
   const { t, locale } = useI18n();
   const [toolsOpen, setToolsOpen] = useState(false);
   const { toast } = useToast();
@@ -1359,8 +1363,11 @@ export function EmailDetail({ providerView = false, email, onReply, onReplyAll, 
               </section>
             ) : null}
 
+            <MailTranslation key={email.id} text={email.bodyText}>
             <section className="novamail-reader-body-card" onClick={handleBodyLinkClick}>
-            {email.bodyHtml ? (
+            {providerView && (email.id.startsWith("outlook-") || !email.bodyHtml) && email.bodyText ? (
+              <MailText text={email.bodyText} />
+            ) : email.bodyHtml ? (
               <div
                 dir="auto"
                 className="email-rich-body mixed-direction-text prose dark:prose-invert max-w-none text-foreground prose-p:leading-relaxed prose-a:text-primary hover:prose-a:text-primary/80"
@@ -1377,6 +1384,9 @@ export function EmailDetail({ providerView = false, email, onReply, onReplyAll, 
               </div>
             )}
             </section>
+
+            </MailTranslation>
+            {zephyx && <FileMessage key={email.id} id={email.id} folder={(email as Email & {customFolderId?:string|null}).customFolderId}/> }
 
             {email.id.startsWith("outlook-") && email.labels?.includes("Attachments available in Outlook") && (
               <OutlookFiles key={email.id} emailId={email.id} />

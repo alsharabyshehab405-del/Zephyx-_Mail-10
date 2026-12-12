@@ -44,5 +44,21 @@
   "failed": "Prüfe Verbindung und Berechtigungen und versuche es erneut.",
   "select": "Konto auswählen",
   "days": "30 Tage",
-  "checkSent": "Prüfe vor dem erneuten Versuch die gesendeten Nachrichten."
+  "checkSent": "Prüfe vor dem erneuten Versuch die gesendeten Nachrichten.",
+  "originalText": "Original anzeigen",
+  "translationConsent": "Mit der Übersetzung stimmst du zu, den Text ohne Anhänge an Gemini zu senden. Daten können maskiert werden. Fehler sind möglich.",
+  "translationLimit": "Maximal 12.000 Zeichen.",
+  "noFolder": "Kein Ordner",
+  "addContact": "Kontakt hinzufügen",
+  "displayName": "Name",
+  "parentFolder": "Übergeordneter Ordner",
+  "color": "Farbe",
+  "phone": "Telefon",
+  "deleteItem": "Löschen",
+  "confirmRemove": "Eintrag entfernen?",
+  "day": "Tag",
+  "week": "Woche",
+  "month": "Monat",
+  "today": "Heute",
+  "expiredSchedule": "Sendezeit verstrichen. Nachricht prüfen."
 }
