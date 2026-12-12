@@ -106,6 +106,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       <nav className="flex-1 space-y-1 overflow-y-auto" aria-label={t("navigation.primary")}>
+        <div className="mb-2 flex flex-wrap gap-2 border-b border-slate-700 pb-3">
+          <Link href="/outlook" className="flex flex-1 items-center justify-center gap-1 rounded-xl bg-blue-500/15 px-2 py-2 text-sm font-medium text-blue-200">
+            <span className="size-2 rounded-full bg-blue-400" />Outlook
+          </Link>
+          <Link href="/gmail" className="flex flex-1 items-center justify-center gap-1 rounded-xl bg-rose-500/15 px-2 py-2 text-sm font-medium text-rose-200">
+            <span className="size-2 rounded-full bg-rose-400" />Gmail
+          </Link>
+        </div>
         {navItems.map((item) => {
           const Icon = item.icon;
           const isFolderRoute = item.id === currentFolder && location.startsWith("/folder/");

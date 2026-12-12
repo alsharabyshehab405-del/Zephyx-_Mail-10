@@ -1,3 +1,4 @@
+import { isRtlLocale } from "@/lib/i18n-config";
 import { OutlookFiles } from "./outlook-files";
 import { useEffect, useMemo, useState, type MouseEvent } from "react";
 import {
@@ -114,8 +115,7 @@ export function EmailDetail({ email, onReply, onReplyAll, onForward, onClose, cu
   const [pendingDangerousLink, setPendingDangerousLink] = useState<string | null>(null);
   const [securityFeedback, setSecurityFeedback] = useState<SecurityFeedback | null>(null);
   const [securityFeedbackBusy, setSecurityFeedbackBusy] = useState(false);
-  const isRtl =
-    typeof document !== "undefined" && document.documentElement.dir.toLowerCase() === "rtl";
+  const isRtl = isRtlLocale(locale);
 
   const simpleSecurityState = threatAnalysis?.malwareStatus === "blocked"
     ? "blocked"
@@ -1360,7 +1360,7 @@ export function EmailDetail({ email, onReply, onReplyAll, onForward, onClose, cu
             </section>
 
             {email.id.startsWith("outlook-") && email.labels?.includes("Attachments available in Outlook") && (
-              <OutlookFiles key={email.id} emailId={email.id} ar={locale.startsWith("ar")} />
+              <OutlookFiles key={email.id} emailId={email.id} />
             )}
             {email.attachments && email.attachments.length > 0 && (
               <div className="novamail-reader-attachments mt-8 pt-6 border-t border-border">

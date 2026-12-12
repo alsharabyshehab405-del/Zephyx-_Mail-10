@@ -149,11 +149,12 @@ function subscribeToLayout(listener: () => void) {
 }
 const isCompactMailbox = () => window.matchMedia(mailboxMedia).matches;
 
-export default function Inbox() {
+type ScopedMailbox = { accountId: string; folder: string; provider: "gmail" | "outlook"; tab: string };
+export default function Inbox({ mailbox }: { mailbox?: ScopedMailbox } = {}) {
   const compact = React.useSyncExternalStore(subscribeToLayout, isCompactMailbox, () => false);
   const params = useParams();
   const [, setLocation] = useLocation();
-  const folder = params.folder || "inbox";
+  const folder = mailbox?.folder || params.folder || "inbox";
   const { user } = useAuth();
   const { t, locale } = useI18n();
   const queryClient = useQueryClient();
@@ -161,12 +162,13 @@ export default function Inbox() {
   const folderLabel = useFolderLabel(folder);
 
   const [selectedEmailId, setSelectedEmailId] = useState<string | null>(() => {
-    if (typeof window === "undefined") return null;
+    if (mailbox || typeof window === "undefined") return null;
     return new URLSearchParams(window.location.search).get("email");
   });
 
-  const [accountId, setAccountId] = useMailboxSelection();
-  const [pushLink] = useState(() => new URLSearchParams(window.location.search));
+  const [savedAccountId, setAccountId] = useMailboxSelection();
+  const accountId = mailbox?.accountId ?? savedAccountId;
+  const [pushLink] = useState(() => new URLSearchParams(mailbox ? "" : window.location.search));
   const targetMailbox = pushLink.get("owner") === user?.id ? pushLink.get("mailbox") : null;
   const [actionError, setActionError] = useState(false);
   const [working, setWorking] = useState(false);
@@ -188,6 +190,7 @@ export default function Inbox() {
   }, [selectedEmailId, folder, accountId]);
 
   const openSelectedEmail = (id: string) => {
+    if (mailbox) { setSelectedEmailId(id); return; }
     if (compact && !selectedEmailId) {
       const viewport = listPane.current?.querySelector("[data-radix-scroll-area-viewport]");
       if (viewport) returnPosition.current = {
@@ -227,6 +230,7 @@ export default function Inbox() {
   };
 
   const closeSelectedEmail = () => {
+    if (mailbox) { setSelectedEmailId(null); return; }
     if (window.history.state?.__zephyxEmailDetail) {
       window.history.back();
       return;
@@ -249,6 +253,7 @@ export default function Inbox() {
   };
 
   useEffect(() => {
+    if (mailbox) return;
     const handleBrowserBack = () => {
       const emailId = new URLSearchParams(window.location.search).get("email");
       setSelectedEmailId(emailId);
@@ -300,16 +305,16 @@ export default function Inbox() {
     search: searchQuery || undefined,
     dateFrom: dateFrom ? new Date(`${dateFrom}T00:00:00`).toISOString() : undefined,
     dateTo: dateTo ? new Date(`${dateTo}T23:59:59.999`).toISOString() : undefined,
-    hasAttachments,
-    unreadOnly: unreadOnly || undefined,
+    hasAttachments: mailbox?.tab === "files" ? (mailbox.provider === "gmail" ? true : undefined) : hasAttachments,
+    unreadOnly: mailbox?.tab === "unread" || unreadOnly || undefined,
     sizeMin: sizeMin ? Number(sizeMin) : undefined,
     sizeMax: sizeMax ? Number(sizeMax) : undefined,
-    label: labelFilter || undefined,
+    label: mailbox?.tab === "files" && mailbox.provider === "outlook" ? "Attachments available in Outlook" : labelFilter || undefined,
     category,
     accountId: accountId === "all" ? undefined : accountId,
   } as Parameters<typeof useListEmails>[0] & { accountId?: string };
 
-  const { data: emailsData, isLoading: emailsLoading } = useListEmails(queryParams, {
+  const { data: emailsData, isLoading: emailsLoading, isError: listFailed, refetch: retryList } = useListEmails(queryParams, {
     query: { queryKey: getListEmailsQueryKey(queryParams), refetchInterval: 5_000 },
   });
 
@@ -331,6 +336,7 @@ export default function Inbox() {
   // NOVAMAIL_GMAIL_AUTO_SYNC_START
   useEffect(() => {
     let cancelled = false;
+    if (mailbox?.provider === "outlook") return;
     let syncRunning = false;
 
     const runAutomaticGmailSync = async () => {
@@ -628,8 +634,22 @@ export default function Inbox() {
             />
   );
 
+  const scopedList = listFailed ? <button className="m-auto rounded-xl border p-3" onClick={() => void retryList()}>
+    {t("common.retry")}
+  </button> : messageList;
   return (
-    <div className="novamail-global-shell h-screen w-full flex flex-col overflow-hidden bg-background" data-compact-mailbox={compact || undefined}>
+    <div className={mailbox ? "relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background" : "novamail-global-shell h-screen w-full flex flex-col overflow-hidden bg-background"} data-compact-mailbox={compact || undefined}>
+      {mailbox ? <div className="flex min-h-0 min-w-0 flex-1">
+        <section ref={listPane} className={cn("relative flex min-h-0 min-w-0 flex-col", compact ? "flex-1" : "w-[42%] border-e", compact && selectedEmailId && "hidden")}>
+          {scopedList}
+          <Button type="button" className={cn("mailbox-compose-fab text-white", mailbox.provider === "outlook" ? "bg-blue-600 hover:bg-blue-700" : "bg-rose-600 hover:bg-rose-700")}
+            onClick={handleCompose} aria-label={t("inbox.compose")}><Plus /></Button>
+        </section>
+        {(!compact || selectedEmailId) && <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {compact && <Button variant="ghost" className="shrink-0 self-start" onClick={closeSelectedEmail}>{isRtlLocale(locale) ? "→" : "←"} {t("inbox.backToList")}</Button>}
+          <div className="min-h-0 flex-1">{reader}</div>
+        </section>}
+      </div> : <>
       {selectedEmailData?.id === pushLink.get("email") && selectedEmailData && pushLink.has("pushAction") && (
         <div className="flex flex-wrap items-center gap-3 border-b p-2" aria-busy={working}>
           <button onClick={() => handleReply(selectedEmailData)}>{t("pushSettings.reply")}</button>
@@ -708,6 +728,7 @@ export default function Inbox() {
           </ResizablePanelGroup>
         </div>
       )}
+      </>}
       <ComposeModal
         open={isComposeOpen}
         onOpenChange={setIsComposeOpen}

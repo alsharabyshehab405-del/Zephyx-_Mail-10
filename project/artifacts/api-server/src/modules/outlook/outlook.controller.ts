@@ -92,6 +92,36 @@ export function outlookRouter() {
       failure(res, error);
     }
   });
+  const readerPath = "/accounts/:accountId/reader/:messageId";
+  router.get(readerPath, async (req, res) => {
+    res.setHeader("Cache-Control", "private, no-store");
+    try {
+      const token = await mailboxToken(ownerId(req), req.params.accountId);
+      const path = "me/messages/" + itemKey(req.params.messageId);
+      const message = await graphRequest<{ body?: { content?: string }; hasAttachments?: boolean }>(
+        path + "?$select=body,hasAttachments", token);
+      res.json({ text: message.body?.content ?? "", files: message.hasAttachments === true });
+    } catch (error) { failure(res, error); }
+  });
+  router.get("/accounts/:accountId/reader/:messageId/files", async (req, res) => {
+    res.setHeader("Cache-Control", "private, no-store");
+    try {
+      const token = await mailboxToken(ownerId(req), req.params.accountId);
+      itemKey(req.params.messageId);
+      res.json(await listOutlookFiles(req.params.messageId, token));
+    } catch (error) { failure(res, error); }
+  });
+  router.get("/accounts/:accountId/reader/:messageId/files/:fileId", async (req, res) => {
+    res.setHeader("Cache-Control", "private, no-store");
+    try {
+      const token = await mailboxToken(ownerId(req), req.params.accountId);
+      itemKey(req.params.messageId);
+      itemKey(req.params.fileId);
+      const bytes = await downloadOutlookFile(req.params.messageId, req.params.fileId, token);
+      res.set({ "Content-Disposition": "attachment", "X-Content-Type-Options": "nosniff" });
+      res.type("application/octet-stream").send(bytes);
+    } catch (error) { failure(res, error); }
+  });
   router.get("/accounts/:accountId/editor/:kind/:id", async (req, res) => {
     try {
       const token = await mailboxToken(ownerId(req), req.params.accountId);

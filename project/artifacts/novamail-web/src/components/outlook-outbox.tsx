@@ -5,8 +5,7 @@ import { discardQueued, flushQueued, queuedFor, type QueuedMail } from "@/lib/ou
 
 export function OutlookOutbox() {
   const {user} = useAuth();
-  const {locale} = useI18n();
-  const ar = locale.startsWith("ar");
+  const { t } = useI18n();
   const [items,setItems] = useState<QueuedMail[]>([]);
   useEffect(() => {
     if (!user || !window.indexedDB) return;
@@ -22,7 +21,7 @@ export function OutlookOutbox() {
   if (!user) return null;
   return <>{items.filter(mail => mail.owner === user.id).map(mail =>
     <div key={mail.id} role="status" className="flex items-center justify-between gap-2 px-3 py-1 text-sm">
-      <span>{mail.problem ?? (ar ? "في انتظار الإرسال" : "Waiting to send")} · {mail.payload.subject}</span>
-      <button onClick={() => void discardQueued(user.id,mail.id)}>{ar ? "إزالة من الانتظار" : "Remove from queue"}</button>
+      <span>{mail.problem ? t("provider.checkSent") : t("provider.queued")} · {mail.payload.subject}</span>
+      <button onClick={() => void discardQueued(user.id,mail.id)}>{t("provider.remove")}</button>
     </div>)}</>;
 }

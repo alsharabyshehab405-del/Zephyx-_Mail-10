@@ -1,3 +1,4 @@
+import { isRtlLocale } from "@/lib/i18n-config";
 import { useAuth } from "@/hooks/use-auth";
 import { queueMail } from "@/lib/outlook-outbox";
 import React from "react";
@@ -576,7 +577,7 @@ export function ComposeModal({
 
       if (sendNow && !navigator.onLine && user && senderAccounts.some(account => account.id === sender && account.provider === "outlook")) {
         await queueMail(user.id, commonData, selectedFiles, draftId ?? undefined);
-        toast({title: locale.startsWith("ar") ? "حُفظت الرسالة للإرسال عند عودة الاتصال" : "Queued until you are online"});
+        toast({title: t("provider.queued")});
         clearAndClose(true);
         return;
       }
@@ -802,8 +803,7 @@ export function ComposeModal({
     cancelEmailMutation.isPending ||
     aiBusy;
 
-  const isRtl =
-    typeof document !== "undefined" && document.documentElement.dir.toLowerCase() === "rtl";
+  const isRtl = isRtlLocale(locale);
 
   return (
     <>
@@ -848,10 +848,10 @@ export function ComposeModal({
               className="novamail-compose-form flex flex-col flex-1 overflow-hidden"
             >
               <label className="novamail-compose-field px-4 py-2 border-b flex items-center gap-3">
-                <span>{isRtl ? "من" : "From"}</span>
+                <span>{t("email.from")}</span>
                 <select value={sender} onChange={event => setChosenSender(event.target.value)} className="min-w-0 bg-background">
                   <option value="local">Zephyx Mail</option>
-                  {unresolved && <option value={defaultSender} disabled>{isRtl ? "الحساب المحدد" : "Selected mailbox"}</option>}
+                  {unresolved && <option value={defaultSender} disabled>{t("workspace.accountSwitcher")}</option>}
                   {senderAccounts.map(account => <option key={account.id} value={account.id}>{account.emailAddress}</option>)}
                 </select>
               </label>

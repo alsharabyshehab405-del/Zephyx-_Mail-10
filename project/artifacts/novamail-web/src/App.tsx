@@ -12,6 +12,7 @@ import { useRealtimeEvents } from '@/hooks/use-realtime';
 // Pages
 import Login from '@/pages/login';
 import Register from '@/pages/register';
+import ProviderMail from "@/pages/provider-mail";
 import Inbox from '@/pages/inbox';
 import Settings from '@/pages/settings';
 import Admin from '@/pages/admin';
@@ -58,6 +59,8 @@ function Router() {
       
       <Route path="/" component={RootPage} />
       
+      <Route path="/outlook"><ProtectedRoute><ProviderMail key="outlook" provider="outlook" /></ProtectedRoute></Route>
+      <Route path="/gmail"><ProtectedRoute><ProviderMail key="gmail" provider="gmail" /></ProtectedRoute></Route>
       <Route path="/folder/:folder">
         <ProtectedRoute>
           <Inbox />

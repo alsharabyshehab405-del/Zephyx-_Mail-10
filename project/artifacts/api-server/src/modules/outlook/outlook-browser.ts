@@ -2,6 +2,7 @@ import { graphRequest, oauthError } from "./outlook.oauth.js";
 
 type GraphItem = {
   id: string; subject?: string; displayName?: string; bodyPreview?: string;
+  from?: { emailAddress?: { name?: string; address?: string } }; isRead?: boolean; flag?: { flagStatus?: string };
   isOrganizer?: boolean; isCancelled?: boolean;
   webLink?: string; receivedDateTime?: string; emailAddresses?: { address: string }[];
   start?: { dateTime: string }; parentFolderId?: string; childFolderCount?: number;
@@ -38,7 +39,7 @@ export async function browseMailbox(token: string, view: string, folder: string,
     case "other":
     case "messages":
       path = "me/mailFolders/" + encodeURIComponent(view === "drafts" ? "drafts" : folder || "inbox") + "/messages";
-      query.set("$select", "id,subject,bodyPreview,receivedDateTime,webLink");
+      query.set("$select", "id,subject,bodyPreview,receivedDateTime,from,isRead,flag");
       if (view === "focused" || view === "other") query.set("$filter", "inferenceClassification eq '" + view + "'");
       else query.set("$orderby", view === "drafts" ? "lastModifiedDateTime desc" : "receivedDateTime desc");
       break;
@@ -46,7 +47,7 @@ export async function browseMailbox(token: string, view: string, folder: string,
       if (!search.trim() || search.length > 200) throw oauthError("Enter a search term (1–200 characters)", 400);
       path = "me/messages";
       query.set("$search", JSON.stringify(search.trim()));
-      query.set("$select", "id,subject,bodyPreview,receivedDateTime,webLink");
+      query.set("$select", "id,subject,bodyPreview,receivedDateTime,from,isRead,flag");
       break;
     default: throw oauthError("Unknown mailbox view", 400);
   }
@@ -58,6 +59,9 @@ export async function browseMailbox(token: string, view: string, folder: string,
   const nextCursor = value ? kind + ":" + value : null;
   return { items: page.value.map(item => ({
     id: item.id, title: item.displayName ?? item.subject ?? "",
+    sender: item.from?.emailAddress?.name || item.from?.emailAddress?.address,
+    address: item.from?.emailAddress?.address,
+    unread: item.isRead === false, starred: item.flag?.flagStatus === "flagged",
     detail: item.emailAddresses?.map(entry => entry.address).join(", ") ?? item.bodyPreview ?? "",
     canRespond: view === "calendar" && item.isOrganizer === false && !item.isCancelled,
     date: item.start?.dateTime ?? item.receivedDateTime,
