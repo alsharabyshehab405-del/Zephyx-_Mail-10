@@ -106,6 +106,7 @@ function smartReasonKeys(signals: SmartSignals): string[] {
 }
 
 interface EmailListProps {
+  composeAction?: React.ReactNode;
   compact?: boolean;
   emails: Email[];
   selectedEmailId: string | null;
@@ -152,6 +153,7 @@ function SenderCircle({ name, address }: { name?: string | null; address: string
 }
 
 export function EmailList({
+  composeAction,
   compact = false,
   emails,
   selectedEmailId,
@@ -422,6 +424,7 @@ export function EmailList({
             onChange={(event) => setSearchQuery(event.target.value)}
           />
         </div>
+          {composeAction}
           {compact && (
             <Popover open={filterMenuOpen} onOpenChange={setFilterMenuOpen}>
               <PopoverTrigger asChild>

@@ -1,3 +1,4 @@
+import "./provider-mail.css";
 import { isRtlLocale } from "@/lib/i18n-config";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -68,7 +69,7 @@ export default function ProviderMail({ provider }: { provider: Provider }) {
   const message = status.data?.migrationRequired ? (t("provider.migration"))
     : !ready ? (t("provider.setup"))
     : (t("provider.link"));
-  return <main dir={rtl ? "rtl" : "ltr"} className="flex h-dvh min-h-0 flex-col overflow-hidden bg-background text-foreground">
+  return <main data-provider={provider} dir={rtl ? "rtl" : "ltr"} className="flex h-dvh min-h-0 flex-col overflow-hidden bg-background text-foreground">
     <header className="shrink-0 border-b bg-card">
       <div className="mx-auto flex max-w-screen-xl items-center gap-2 px-3 py-2">
         <Link href="/" className="rounded-full p-2 hover:bg-muted" aria-label="Zephyx Mail"><ArrowLeft className="size-5 rtl:rotate-180"/></Link>
@@ -88,7 +89,23 @@ export default function ProviderMail({ provider }: { provider: Provider }) {
         <Link href={outlook ? "/gmail" : "/outlook"} className="rounded-full border px-3 py-2 text-xs font-semibold">{outlook ? "Gmail" : "Outlook"}</Link>
         <Link href="/settings" className="rounded-full p-2 hover:bg-muted" aria-label={t("navigation.settings")}><Settings className="size-5"/></Link>
       </div>
-      {available && <nav className="flex gap-1 overflow-x-auto px-3 pb-2 [justify-content:safe_center]" aria-label={t("inbox.folders")}>
+      {available && <div className="flex gap-2 px-3 pb-2 md:hidden">
+        <label className={"flex min-w-0 flex-1 items-center gap-2 rounded-xl px-3 " + pill + " " + ink}>
+          <Folder className="size-4 shrink-0"/>
+          <select aria-label={t("inbox.folders")} value={remote && ["folders","calendar","contacts"].includes(tab) ? "" : folder}
+            className="h-11 min-w-0 flex-1 truncate bg-transparent font-semibold [&>option]:bg-background [&>option]:text-foreground"
+            onChange={e => { const id = e.target.value; setFolder(id); setTab(outlook && id === "drafts" ? id : "mail"); }}>
+            <option disabled value="">{t("inbox.folders")}</option>
+            {folders.map(([id,,label]) => <option key={id} value={id}>{t(label)}</option>)}
+          </select>
+        </label>
+        <button type="button" aria-pressed={tab === "mail" && folder === "starred"}
+          className={"grid size-11 shrink-0 place-items-center rounded-xl border " + (folder === "starred" ? "text-amber-500" : "")}
+          aria-label={t("folder.starred")} onClick={() => { setTab("mail"); setFolder(folder === "starred" ? "inbox" : "starred"); }}>
+          <Star className={folder === "starred" ? "size-5 fill-current" : "size-5"}/>
+        </button>
+      </div>}
+      {available && <nav className="provider-folders hidden md:flex gap-1 overflow-x-auto px-3 pb-2 [justify-content:safe_center]" aria-label={t("inbox.folders")}>
         {folders.map(([id, Icon, label]) => {
           const active = graphFolder ? folder === id : remote ? id === tab || (id === "inbox" && ["focused", "other"].includes(tab)) : id === folder;
           return <button type="button" key={id} aria-pressed={active}
@@ -107,7 +124,7 @@ export default function ProviderMail({ provider }: { provider: Provider }) {
       <Link href="/settings" className={"rounded-xl px-5 py-3 text-sm font-semibold " + accent}>{t("navigation.settings")}</Link>
     </section>
     : <>
-      {outlook && folder === "inbox" && ["mail","focused","other"].includes(tab) && <div className="flex shrink-0 flex-wrap justify-center gap-x-5 border-b text-sm">
+      {outlook && folder === "inbox" && ["mail","focused","other"].includes(tab) && <div className="provider-focus flex shrink-0 flex-wrap justify-center gap-x-5 border-b text-sm">
         {([["mail","inbox.smartAll"],["focused","provider.focused"],["other","provider.other"]] as const).map(([id,label]) =>
           <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}
             className={"border-b-2 py-2 " + (tab === id ? "border-current font-semibold " + ink : "border-transparent text-muted-foreground")}>
@@ -121,7 +138,7 @@ export default function ProviderMail({ provider }: { provider: Provider }) {
       </div> : <>
         <Inbox key={[current.id,folder,tab].join(":")} mailbox={{ accountId: current.id, folder, provider, tab }}/>
       </>}
-      <nav aria-label={name} className="flex shrink-0 overflow-x-auto [justify-content:safe_center] gap-1 border-t bg-card px-1 pt-1 [padding-bottom:max(4px,env(safe-area-inset-bottom))] [justify-content:safe_center] md:gap-8">
+      <nav aria-label={name} className="provider-dock flex shrink-0 overflow-x-auto [justify-content:safe_center] gap-1 border-t bg-card px-1 pt-1 [padding-bottom:max(4px,env(safe-area-inset-bottom))] [justify-content:safe_center] md:gap-8">
         {tabs.filter((_, i) => outlook || i < 3).map(([id, Icon, label]) => {
           const active = id === tab || (id === "mail" && ["drafts","focused","other"].includes(tab));
           return <button key={id} type="button" aria-pressed={active} className={"flex min-w-14 grow shrink-0 flex-col items-center gap-1 px-1 py-1 text-xs " + (active ? ink + " font-bold" : "text-muted-foreground")}

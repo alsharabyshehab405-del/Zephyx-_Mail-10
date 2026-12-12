@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import React from "react";
 import { useLocation, useParams } from "wouter";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
-import { Menu, Plus, UserRound } from "lucide-react";
+import { Menu, Plus, SquarePen, UserRound } from "lucide-react";
 import { Sidebar } from "@/components/sidebar";
 import { EmailList } from "@/components/email-list";
 import { EmailDetail } from "@/components/email-detail";
@@ -325,7 +325,7 @@ export default function Inbox({ mailbox }: { mailbox?: ScopedMailbox } = {}) {
     if (targetMailbox !== accountId || selectedEmailId !== pushLink.get("email")) setSelectedEmailId(null);
   }, [accountId]);
 
-  const { data: selectedEmailData } = useQuery({
+  const { data: selectedEmailData, isError: readerError, refetch: retryReader } = useQuery({
     queryKey: selectedEmailId ? getGetEmailQueryKey(selectedEmailId) : ["email", "not-selected"],
 
     queryFn: () => getEmail(selectedEmailId!),
@@ -596,6 +596,8 @@ export default function Inbox({ mailbox }: { mailbox?: ScopedMailbox } = {}) {
   );
   const messageList = (
     <EmailList
+      composeAction={mailbox && <Button type="button" size="icon" className={cn("size-11 shrink-0 rounded-xl text-white", mailbox.provider === "outlook" ? "bg-blue-600 hover:bg-blue-700" : "bg-rose-600 hover:bg-rose-700")}
+        onClick={handleCompose} aria-label={t("inbox.compose")} title={t("inbox.compose")}><SquarePen /></Button>}
       compact={compact}
               emails={emails}
               selectedEmailId={selectedEmailId}
@@ -625,6 +627,8 @@ export default function Inbox({ mailbox }: { mailbox?: ScopedMailbox } = {}) {
   );
   const reader = (
     <EmailDetail
+              key={mailbox ? selectedEmailId : undefined}
+              providerView={!!mailbox}
               email={selectedEmailData || null}
               onReply={handleReply}
               onReplyAll={handleReplyAll}
@@ -642,12 +646,17 @@ export default function Inbox({ mailbox }: { mailbox?: ScopedMailbox } = {}) {
       {mailbox ? <div className="flex min-h-0 min-w-0 flex-1">
         <section ref={listPane} className={cn("relative flex min-h-0 min-w-0 flex-col", compact ? "flex-1" : "w-[42%] border-e", compact && selectedEmailId && "hidden")}>
           {scopedList}
-          <Button type="button" className={cn("mailbox-compose-fab text-white", mailbox.provider === "outlook" ? "bg-blue-600 hover:bg-blue-700" : "bg-rose-600 hover:bg-rose-700")}
-            onClick={handleCompose} aria-label={t("inbox.compose")}><Plus /></Button>
         </section>
-        {(!compact || selectedEmailId) && <section className="flex min-h-0 min-w-0 flex-1 flex-col">
-          {compact && <Button variant="ghost" className="shrink-0 self-start" onClick={closeSelectedEmail}>{isRtlLocale(locale) ? "→" : "←"} {t("inbox.backToList")}</Button>}
-          <div className="min-h-0 flex-1">{reader}</div>
+        {(!compact || selectedEmailId) && <section data-reading={compact && selectedEmailId ? "true" : undefined} className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {compact && <div className="flex shrink-0 items-center justify-between border-b px-2">
+            <Button variant="ghost" className="h-11 gap-2" onClick={closeSelectedEmail}>{isRtlLocale(locale) ? "→" : "←"} {t("inbox.backToList")}</Button>
+            <span dir="ltr" className="px-2 text-sm font-semibold text-muted-foreground">{mailbox.provider === "outlook" ? "Outlook" : "Gmail"}</span>
+          </div>}
+          <div className="min-h-0 flex-1">{selectedEmailId && !selectedEmailData
+            ? <div className="grid h-full place-items-center" role="status">{readerError
+              ? <Button variant="outline" onClick={() => void retryReader()}>{t("common.retry")}</Button>
+              : t("common.loading")}</div>
+            : reader}</div>
         </section>}
       </div> : <>
       {selectedEmailData?.id === pushLink.get("email") && selectedEmailData && pushLink.has("pushAction") && (

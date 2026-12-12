@@ -1,3 +1,4 @@
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { isRtlLocale } from "@/lib/i18n-config";
 import { OutlookFiles } from "./outlook-files";
 import { useEffect, useMemo, useState, type MouseEvent } from "react";
@@ -56,6 +57,7 @@ import { blockRemoteImages } from "@/lib/remote-images";
 import { categorizeEmail, createCalendarEvent, createFollowUp, createTask, getAiPhishingAnalysis, getEmailActions, getEmailSecurityFeedback, getEmailThreat, getWorkspacePreferences, reportEmailSecurity, requestAiPhishingAnalysis, snoozeEmail, submitEmailSecurityFeedback, summarizeEmail, suggestCalendar, type AiPhishingResult, type EmailAction, type SecurityFeedback, type SecurityFeedbackType, type SmartSummaryResult, type SummaryMode, type ThreatAnalysis } from "@/lib/feature-api";
 
 interface EmailDetailProps {
+  providerView?: boolean;
   email: Email | null;
   onReply: (email: Email) => void;
   onReplyAll: (email: Email) => void;
@@ -64,8 +66,9 @@ interface EmailDetailProps {
   currentFolder?: string;
 }
 
-export function EmailDetail({ email, onReply, onReplyAll, onForward, onClose, currentFolder }: EmailDetailProps) {
+export function EmailDetail({ providerView = false, email, onReply, onReplyAll, onForward, onClose, currentFolder }: EmailDetailProps) {
   const { t, locale } = useI18n();
+  const [toolsOpen, setToolsOpen] = useState(false);
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
@@ -892,6 +895,31 @@ export function EmailDetail({ email, onReply, onReplyAll, onForward, onClose, cu
     }
   };
 
+  const productivityTools = (<>
+          <div className="flex shrink-0 items-center gap-1">
+            <select value={summaryMode} onChange={(event) => setSummaryMode(event.target.value as SummaryMode)} aria-label={t("email.summaryMode")} className="h-8 rounded-md border bg-background px-2 text-xs">
+              <option value="short">{t("email.shortSummary")}</option>
+              <option value="detailed">{t("email.detailedSummary")}</option>
+              <option value="key_points">{t("email.keyPoints")}</option>
+              <option value="action_items">{t("email.actionItems")}</option>
+            </select>
+            <Button type="button" variant="ghost" size="sm" className="shrink-0 whitespace-nowrap toolbar-text-btn" onClick={() => void handleSummarize()} disabled={aiBusy} title={t("email.summarizeThread")}>
+              <Sparkles className="me-1 h-4 w-4" /> {t("email.smartSummary")}
+            </Button>
+          </div>
+            <Button type="button" variant="ghost" size="sm" className="shrink-0 whitespace-nowrap toolbar-text-btn" onClick={() => void handleCategorize()} disabled={aiBusy} title={t("email.categoryAction")}>{t("email.categoryAction")}</Button>
+            <Button type="button" variant="ghost" size="sm" className="shrink-0 whitespace-nowrap toolbar-text-btn" onClick={() => void handleLoadActions()} disabled={actionsBusy} title={t("email.actionCenter")}><ListTodo className="me-1 h-4 w-4" />{t("email.actionCenter")}</Button>
+          <div className="flex shrink-0 items-center gap-1">
+            <input type="datetime-local" value={snoozeUntil} onChange={(event) => setSnoozeUntil(event.target.value)} min={new Date(Date.now() + 60_000).toISOString().slice(0, 16)} className="h-8 w-36 shrink-0 rounded-md border bg-background px-1 text-xs" aria-label={t("email.snoozeUntil")} />
+            <Button type="button" variant="ghost" size="sm" className="shrink-0 whitespace-nowrap toolbar-text-btn" onClick={() => void handleSnooze()} disabled={!snoozeUntil} title={t("email.snoozeEmail")}><Clock3 className="me-1 h-4 w-4" />{t("email.snoozeEmail")}</Button>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <input type="datetime-local" value={followUpReminder} onChange={(event) => setFollowUpReminder(event.target.value)} min={new Date(Date.now() + 60_000).toISOString().slice(0, 16)} className="h-8 w-36 shrink-0 rounded-md border bg-background px-1 text-xs" aria-label={t("email.followUpReminder")} />
+            <Button type="button" variant="ghost" size="sm" className="shrink-0 whitespace-nowrap toolbar-text-btn" onClick={() => void handleCreateFollowUp()} disabled={!followUpReminder} title={t("email.followUpReminder")}><Clock3 className="me-1 h-4 w-4" />{t("email.followUpReminder")}</Button>
+          </div>
+          <Button type="button" variant="ghost" size="sm" className="shrink-0 whitespace-nowrap toolbar-text-btn" onClick={openTaskForm} disabled={productivityBusy} title={t("email.createTask")}><ListTodo className="me-1 h-4 w-4" />{t("email.createTask")}</Button>
+          <Button type="button" variant="ghost" size="sm" className="shrink-0 whitespace-nowrap toolbar-text-btn" onClick={() => void openEventForm()} disabled={productivityBusy} title={t("email.createEvent")}><CalendarDays className="me-1 h-4 w-4" />{productivityBusy ? <Loader2 className="me-1 h-4 w-4 animate-spin" /> : null}{t("email.createEvent")}</Button>
+  </>);
   const isTrash = email.folder === "trash";
   const formattedMessageDate = formatMessageDate(email.createdAt);
 
@@ -999,29 +1027,16 @@ export function EmailDetail({ email, onReply, onReplyAll, onForward, onClose, cu
             )}
           </Button>
 
-          <div className="flex shrink-0 items-center gap-1">
-            <select value={summaryMode} onChange={(event) => setSummaryMode(event.target.value as SummaryMode)} aria-label={t("email.summaryMode")} className="h-8 rounded-md border bg-background px-2 text-xs">
-              <option value="short">{t("email.shortSummary")}</option>
-              <option value="detailed">{t("email.detailedSummary")}</option>
-              <option value="key_points">{t("email.keyPoints")}</option>
-              <option value="action_items">{t("email.actionItems")}</option>
-            </select>
-            <Button type="button" variant="ghost" size="sm" className="shrink-0 whitespace-nowrap toolbar-text-btn" onClick={() => void handleSummarize()} disabled={aiBusy} title={t("email.summarizeThread")}>
-              <Sparkles className="me-1 h-4 w-4" /> {t("email.smartSummary")}
-            </Button>
-          </div>
-            <Button type="button" variant="ghost" size="sm" className="shrink-0 whitespace-nowrap toolbar-text-btn" onClick={() => void handleCategorize()} disabled={aiBusy} title={t("email.categoryAction")}>{t("email.categoryAction")}</Button>
-            <Button type="button" variant="ghost" size="sm" className="shrink-0 whitespace-nowrap toolbar-text-btn" onClick={() => void handleLoadActions()} disabled={actionsBusy} title={t("email.actionCenter")}><ListTodo className="me-1 h-4 w-4" />{t("email.actionCenter")}</Button>
-          <div className="flex shrink-0 items-center gap-1">
-            <input type="datetime-local" value={snoozeUntil} onChange={(event) => setSnoozeUntil(event.target.value)} min={new Date(Date.now() + 60_000).toISOString().slice(0, 16)} className="h-8 w-36 shrink-0 rounded-md border bg-background px-1 text-xs" aria-label={t("email.snoozeUntil")} />
-            <Button type="button" variant="ghost" size="sm" className="shrink-0 whitespace-nowrap toolbar-text-btn" onClick={() => void handleSnooze()} disabled={!snoozeUntil} title={t("email.snoozeEmail")}><Clock3 className="me-1 h-4 w-4" />{t("email.snoozeEmail")}</Button>
-          </div>
-          <div className="flex shrink-0 items-center gap-1">
-            <input type="datetime-local" value={followUpReminder} onChange={(event) => setFollowUpReminder(event.target.value)} min={new Date(Date.now() + 60_000).toISOString().slice(0, 16)} className="h-8 w-36 shrink-0 rounded-md border bg-background px-1 text-xs" aria-label={t("email.followUpReminder")} />
-            <Button type="button" variant="ghost" size="sm" className="shrink-0 whitespace-nowrap toolbar-text-btn" onClick={() => void handleCreateFollowUp()} disabled={!followUpReminder} title={t("email.followUpReminder")}><Clock3 className="me-1 h-4 w-4" />{t("email.followUpReminder")}</Button>
-          </div>
-          <Button type="button" variant="ghost" size="sm" className="shrink-0 whitespace-nowrap toolbar-text-btn" onClick={openTaskForm} disabled={productivityBusy} title={t("email.createTask")}><ListTodo className="me-1 h-4 w-4" />{t("email.createTask")}</Button>
-          <Button type="button" variant="ghost" size="sm" className="shrink-0 whitespace-nowrap toolbar-text-btn" onClick={() => void openEventForm()} disabled={productivityBusy} title={t("email.createEvent")}><CalendarDays className="me-1 h-4 w-4" />{productivityBusy ? <Loader2 className="me-1 h-4 w-4 animate-spin" /> : null}{t("email.createEvent")}</Button>
+          {providerView ? <Popover open={toolsOpen} onOpenChange={setToolsOpen}>
+            <PopoverTrigger asChild>
+              <Button type="button" variant="ghost" size="icon" aria-label={t("email.productivityActions")} title={t("email.productivityActions")}><Sparkles className="size-4"/></Button>
+            </PopoverTrigger>
+            <PopoverContent className="provider-tools" dir={isRtl ? "rtl" : "ltr"} collisionPadding={10}
+              onClick={event => { if (event.target instanceof Element && event.target.closest("button")) setToolsOpen(false); }}
+              onCloseAutoFocus={event => { if (productivityPanel) event.preventDefault(); }}>
+              {productivityTools}
+            </PopoverContent>
+          </Popover> : productivityTools}
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
@@ -1293,6 +1308,8 @@ export function EmailDetail({ email, onReply, onReplyAll, onForward, onClose, cu
               </section>
             ) : null}
 
+            <details key={email.id} open={!providerView || (!!aiPhishing && aiPhishing.verdict !== "not_configured")} className="provider-safety">
+              <summary hidden={!providerView} className="cursor-pointer py-2 text-sm font-semibold">{t("email.aiPhishingAsk")}</summary>
             <section data-testid="ai-phishing-panel" aria-label={t("email.aiPhishingAsk")} className="rounded-lg border border-border bg-card p-4 shadow-sm">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
@@ -1328,6 +1345,8 @@ export function EmailDetail({ email, onReply, onReplyAll, onForward, onClose, cu
                 </details>
               </div>}
             </section>
+
+            </details>
 
             {pendingDangerousLink ? (
               <section role="alertdialog" aria-labelledby="dangerous-link-title" className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-950 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-100">
