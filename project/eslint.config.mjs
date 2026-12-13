@@ -23,6 +23,26 @@ export default tseslint.config(
   // ── TypeScript strict ─────────────────────────────────────────────────────
   ...tseslint.configs.recommended,
 
+  // Scope globals to their runtimes. Keep vendor checks and all rules enabled.
+  {
+    files: [
+      "artifacts/api-server/build.mjs",
+      "artifacts/api-server/scripts/**/*.mjs",
+      "artifacts/novamail-web/scripts/**/*.mjs",
+      "lib/{api-spec,db}/*.mjs",
+      "scripts/**/*.mjs",
+    ],
+    languageOptions: { globals: { ...globals.nodeBuiltin } },
+  },
+  {
+    files: ["artifacts/api-server/jest.config.cjs"],
+    languageOptions: { globals: { ...globals.node } },
+  },
+  {
+    files: ["artifacts/novamail-web/public/sw.js"],
+    languageOptions: { globals: { ...globals.serviceworker } },
+  },
+
   // ── Backend (Node.js / ESM) ───────────────────────────────────────────────
   {
     files: ["artifacts/api-server/src/**/*.ts", "lib/**/*.ts", "scripts/**/*.ts"],
