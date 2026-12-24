@@ -1,3 +1,4 @@
+import { useCallback } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { listProductivityAccounts } from "@/lib/feature-api";
@@ -6,6 +7,7 @@ import { listProductivityAccounts } from "@/lib/feature-api";
 export function useMailboxSelection(): [string, (value: string) => void] {
   const { user } = useAuth();
   const client = useQueryClient();
+  const ownerId = user?.id;
   const storageKey = "zephyx-mailbox:" + user?.id;
   const key = ["mailbox-selection", user?.id];
   const { data: saved } = useQuery<string | null>({
@@ -24,10 +26,10 @@ export function useMailboxSelection(): [string, (value: string) => void] {
   const selected = saved ?? accounts.data?.activeAccountId ?? "all";
   const valid = selected === "all" || selected === "local" || !accounts.data ||
     accounts.data.accounts.some(account => account.id === selected);
-  function select(value: string) {
-    if (!user) return;
-    client.setQueryData(key, value);
+  const select = useCallback((value: string) => {
+    if (!ownerId) return;
+    client.setQueryData(["mailbox-selection", ownerId], value);
     try { localStorage.setItem(storageKey, value); } catch { /* In-memory selection remains available. */ }
-  }
+  }, [client, ownerId, storageKey]);
   return [valid ? selected : "all", select];
 }

@@ -1,7 +1,7 @@
 import { MuteConversation } from "@/components/mail-alert-options";
 import { featureRequest } from "@/lib/feature-api";
 import { useMailboxSelection } from "@/hooks/use-mailbox-selection";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import React from "react";
 import { useLocation, useParams } from "wouter";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
@@ -152,6 +152,7 @@ const isCompactMailbox = () => window.matchMedia(mailboxMedia).matches;
 
 type ScopedMailbox = { accountId: string; folder: string; provider: "gmail" | "outlook"; tab: string };
 export default function Inbox({ mailbox }: { mailbox?: ScopedMailbox } = {}) {
+  const isScopedMailbox = Boolean(mailbox);
   const compact = React.useSyncExternalStore(subscribeToLayout, isCompactMailbox, () => false);
   const params = useParams();
   const [, setLocation] = useLocation();
@@ -177,7 +178,7 @@ export default function Inbox({ mailbox }: { mailbox?: ScopedMailbox } = {}) {
   const [working, setWorking] = useState(false);
   useEffect(() => {
     if (targetMailbox) setAccountId(targetMailbox);
-  }, [targetMailbox]);
+  }, [targetMailbox, setAccountId]);
   const listPane = useRef<HTMLElement>(null);
   const returnPosition = useRef<{ folder: string; account: string; top: number; row: HTMLElement | null } | null>(null);
   React.useLayoutEffect(() => {
@@ -192,8 +193,8 @@ export default function Inbox({ mailbox }: { mailbox?: ScopedMailbox } = {}) {
     }
   }, [selectedEmailId, folder, accountId]);
 
-  const openSelectedEmail = (id: string) => {
-    if (mailbox) { setSelectedEmailId(id); return; }
+  const openSelectedEmail = React.useCallback((id: string) => {
+    if (isScopedMailbox) { setSelectedEmailId(id); return; }
     if (compact && !selectedEmailId) {
       const viewport = listPane.current?.querySelector("[data-radix-scroll-area-viewport]");
       if (viewport) returnPosition.current = {
@@ -230,10 +231,10 @@ export default function Inbox({ mailbox }: { mailbox?: ScopedMailbox } = {}) {
     }
 
     setSelectedEmailId(id);
-  };
+  }, [isScopedMailbox, compact, selectedEmailId, folder, accountId]);
 
-  const closeSelectedEmail = () => {
-    if (mailbox) { setSelectedEmailId(null); return; }
+  const closeSelectedEmail = React.useCallback(() => {
+    if (isScopedMailbox) { setSelectedEmailId(null); return; }
     if (window.history.state?.__zephyxEmailDetail) {
       window.history.back();
       return;
@@ -253,10 +254,10 @@ export default function Inbox({ mailbox }: { mailbox?: ScopedMailbox } = {}) {
     );
 
     setSelectedEmailId(null);
-  };
+  }, [isScopedMailbox]);
 
   useEffect(() => {
-    if (mailbox) return;
+    if (isScopedMailbox) return;
     const handleBrowserBack = () => {
       const emailId = new URLSearchParams(window.location.search).get("email");
       setSelectedEmailId(emailId);
@@ -267,7 +268,7 @@ export default function Inbox({ mailbox }: { mailbox?: ScopedMailbox } = {}) {
     return () => {
       window.removeEventListener("popstate", handleBrowserBack);
     };
-  }, []);
+  }, [isScopedMailbox]);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [dateFrom, setDateFrom] = useState("");
@@ -301,7 +302,7 @@ export default function Inbox({ mailbox }: { mailbox?: ScopedMailbox } = {}) {
   const isCustomFolder = !standardFolders.includes(folder);
 
   const queryParams = {
-    folder: isCustomFolder ? undefined : (folder as any),
+    folder: isCustomFolder ? undefined : (folder as NonNullable<Parameters<typeof useListEmails>[0]>["folder"]),
 
     folderId: isCustomFolder ? folder : undefined,
 
@@ -321,12 +322,11 @@ export default function Inbox({ mailbox }: { mailbox?: ScopedMailbox } = {}) {
     query: { queryKey: getListEmailsQueryKey(queryParams), refetchInterval: 5_000 },
   });
 
-  const previousAccountId = useRef(accountId);
-  useEffect(() => {
-    if (previousAccountId.current === accountId) return;
-    previousAccountId.current = accountId;
+  const [selectionScope, setSelectionScope] = useState({ accountId, owner: user?.id });
+  if (selectionScope.accountId !== accountId || selectionScope.owner !== user?.id) {
+    setSelectionScope({ accountId, owner: user?.id });
     if (targetMailbox !== accountId || selectedEmailId !== pushLink.get("email")) setSelectedEmailId(null);
-  }, [accountId]);
+  }
 
   const { data: selectedEmailData, isError: readerError, refetch: retryReader } = useQuery({
     queryKey: selectedEmailId ? getGetEmailQueryKey(selectedEmailId) : ["email", "not-selected"],
@@ -404,7 +404,7 @@ export default function Inbox({ mailbox }: { mailbox?: ScopedMailbox } = {}) {
 
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [accountId, queryClient]);
+  }, [accountId, queryClient, mailbox?.provider]);
   // NOVAMAIL_GMAIL_AUTO_SYNC_END
 
   const handleCompose = () => {
@@ -454,7 +454,7 @@ export default function Inbox({ mailbox }: { mailbox?: ScopedMailbox } = {}) {
       await queryClient.invalidateQueries();
       closeSelectedEmail();
     })().catch(() => setActionError(true)).finally(() => setWorking(false));
-  }, [user, selectedEmailData, targetMailbox, accountId, pushLink]);
+  }, [user, selectedEmailData, targetMailbox, accountId, pushLink, queryClient, closeSelectedEmail]);
 
   const handleReplyAll = (email: Email) => {
     const primaryRecipients = removeDuplicateRecipients(
@@ -503,9 +503,9 @@ export default function Inbox({ mailbox }: { mailbox?: ScopedMailbox } = {}) {
     setIsComposeOpen(true);
   };
 
-  const emails = emailsData?.emails || [];
+  const emails = React.useMemo(() => emailsData?.emails || [], [emailsData?.emails]);
 
-  const handleEmailSelect = (id: string) => {
+  const handleEmailSelect = React.useCallback((id: string) => {
     if (folder === "drafts") {
       const draft = emails.find((email) => email.id === id);
 
@@ -543,7 +543,7 @@ export default function Inbox({ mailbox }: { mailbox?: ScopedMailbox } = {}) {
     }
 
     openSelectedEmail(id);
-  };
+  }, [folder, emails, closeSelectedEmail, openSelectedEmail]);
 
   React.useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
@@ -592,7 +592,7 @@ export default function Inbox({ mailbox }: { mailbox?: ScopedMailbox } = {}) {
 
     window.addEventListener("keydown", handleShortcut);
     return () => window.removeEventListener("keydown", handleShortcut);
-  }, [emails, selectedEmailData, selectedEmailId, isComposeOpen, moveEmailMutation, queryClient]);
+  }, [emails, selectedEmailData, selectedEmailId, isComposeOpen, moveEmailMutation, queryClient, closeSelectedEmail, handleEmailSelect]);
 
   const contextControls = (
     <ProductivityContextControls accountId={accountId} focusMode={focusMode} onAccountChange={setAccountId} onFocusModeChange={setFocusMode} />

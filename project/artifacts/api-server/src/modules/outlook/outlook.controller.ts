@@ -1,3 +1,4 @@
+import { logger } from "../../lib/logger.js";
 import { editorKind, itemKey, readEditor, saveEditor } from "./outlook-edit.js";
 import { browseMailbox } from "./outlook-browser.js";
 import { listOutlookFiles, downloadOutlookFile } from "./outlook-files.js";
@@ -62,10 +63,7 @@ export async function microsoftOAuthCallback(req: Request, res: Response) {
   try {
     if (typeof req.query.state !== "string" || typeof cookie !== "string")
       {
-        console.warn("OUTLOOK_STATE_CHECK", {
-          hasQueryState: typeof req.query.state === "string",
-          hasOAuthCookie: typeof cookie === "string",
-        });
+        logger.warn(`OUTLOOK_STATE_CHECK queryState=${typeof req.query.state === "string"} oauthCookie=${typeof cookie === "string"}`);
         throw new Error("Missing OAuth state");
       }
     const state = verifyAuthorization(cookie, req.query.state);
@@ -77,7 +75,7 @@ export async function microsoftOAuthCallback(req: Request, res: Response) {
   } catch (error) {
     const known = ["Missing OAuth state", "Invalid or expired Microsoft connection data", "Invalid or expired Microsoft connection request", "Microsoft authorization denied", "Reconnect Microsoft account", "Microsoft authorization failed", "Microsoft returned invalid tokens", "Microsoft mailbox request failed", "Microsoft did not return a mailbox and offline access", "This Microsoft mailbox is linked to another user"];
     const message = error instanceof Error ? error.message : "";
-    console.warn("OUTLOOK_LINK:", known.includes(message) ? message : "Unexpected server error");
+    logger.warn(`OUTLOOK_LINK: ${known.includes(message) ? message : "Unexpected server error"}`);
     destination.searchParams.set("outlook", "error");
   }
   res.redirect(303, destination.href);

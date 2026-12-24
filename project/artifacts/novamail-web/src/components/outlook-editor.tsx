@@ -1,6 +1,6 @@
 import { MailMemory } from "./mail-memory";
 import { useI18n } from "@/hooks/use-i18n";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
@@ -12,9 +12,15 @@ const labels: Record<string,string> = {
 };
 const keys = { drafts:["subject","recipients","body"], contacts:["givenName","surname","addresses"], calendar:["subject","start","end"] };
 export type EditorKind = keyof typeof keys;
-export function OutlookEditor({ base, kind, id, close, saved }: {
+type EditorProps = {
   base: string; kind: EditorKind; id?: string; close: () => void; saved: () => void;
-}) {
+};
+
+export function OutlookEditor(props: EditorProps) {
+  return <OutlookEditorForm key={JSON.stringify([props.base, props.kind, props.id])} {...props} />;
+}
+
+function OutlookEditorForm({ base, kind, id, close, saved }: EditorProps) {
   const { t } = useI18n();
   const path = base + "/editor/" + kind;
   const source = useQuery({ queryKey:["outlook-editor",base,kind,id], enabled:Boolean(id), staleTime:0,
@@ -22,9 +28,10 @@ export function OutlookEditor({ base, kind, id, close, saved }: {
   });
   const [fields,setFields] = useState<Record<string,string>>({});
   const [original,setOriginal] = useState<{ fields:Record<string,string>; etag:string }>();
-  useEffect(() => {
-    if (source.data && !source.isFetching && !original) { setOriginal(source.data); setFields(source.data.fields); }
-  },[source.data,source.isFetching,original]);
+  if (source.data && !source.isFetching && !original) {
+    setOriginal(source.data);
+    setFields(source.data.fields);
+  }
   const save = useMutation({mutationFn:async () => {
     const changes = Object.fromEntries(Object.entries(fields).filter(([key,value]) => value !== original?.fields[key]));
     await customFetch(path,{method:"POST",headers:{"Content-Type":"application/json"},

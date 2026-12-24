@@ -76,4 +76,7 @@ export default tseslint.config(
       "@typescript-eslint/no-explicit-any": "warn",
     },
   },
+  { files: ["artifacts/api-server/src/modules/auth/auth.service.ts"], rules: {
+    "@typescript-eslint/no-unused-vars": [2,{"argsIgnorePattern":"^_","ignoreRestSiblings":true}]
+  } },
 );

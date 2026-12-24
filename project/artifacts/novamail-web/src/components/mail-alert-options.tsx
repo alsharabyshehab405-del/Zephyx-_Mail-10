@@ -58,9 +58,19 @@ export function MailAlertOptions() {
   const rule = useDeviceRule(ruleKey(user?.id ?? "", "quiet"), "");
   const [start, setStart] = useState("22:00");
   const [end, setEnd] = useState("07:00");
-  useEffect(() => {
-    if (rule.value) { const [from, to] = rule.value.split("/"); setStart(from); setEnd(to); }
-  }, [rule.value]);
+  const owner = user?.id ?? "";
+  const [source, setSource] = useState({ owner, value: rule.value });
+  if (source.owner !== owner || source.value !== rule.value) {
+    setSource({ owner, value: rule.value });
+    if (rule.value) {
+      const [from, to] = rule.value.split("/");
+      setStart(from);
+      setEnd(to);
+    } else if (source.owner !== owner) {
+      setStart("22:00");
+      setEnd("07:00");
+    }
+  }
   return <section className="space-y-4 rounded-xl border p-4">
     <h2 className="font-semibold">{t("pushSettings.deviceRules")}</h2>
     {accounts.data?.accounts.map(account => <MailboxRule key={account.id} owner={user!.id} id={account.id} address={account.emailAddress} />)}

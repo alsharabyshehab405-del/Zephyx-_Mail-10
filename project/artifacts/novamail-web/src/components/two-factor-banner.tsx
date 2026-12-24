@@ -7,29 +7,34 @@ import { getTwoFactorStatus } from "@/lib/auth-api";
 import { useI18n } from "@/hooks/use-i18n";
 import { useIsMobile } from "@/hooks/use-mobile";
 
-export function TwoFactorBanner({
-  email,
-  onEnable,
-  collapsible = false,
-}: {
+type BannerProps = {
   email?: string;
   onEnable: () => void;
   collapsible?: boolean;
-}) {
+};
+
+export function TwoFactorBanner(props: BannerProps) {
+  return <TwoFactorBannerContent key={JSON.stringify([props.email, !!props.collapsible])} {...props} />;
+}
+
+function TwoFactorBannerContent({ email, onEnable, collapsible = false }: BannerProps) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
 
   const storageKey = `zephyx-2fa-banner-until:${email || "account"}`;
   const collapseStorageKey = `zephyx-2fa-banner-collapsed:${email || "account"}`;
 
-  const [collapsed, setCollapsed] = useState(() => {
-    if (!collapsible || typeof window === "undefined") return false;
+  const [collapseChoice, setCollapsed] = useState<boolean | null>(() => {
+    if (!collapsible || typeof window === "undefined") return null;
     try {
-      return window.localStorage.getItem(collapseStorageKey) === "true";
+      const stored = window.localStorage.getItem(collapseStorageKey);
+      return stored === null ? null : stored === "true";
     } catch {
-      return false;
+      return null;
     }
   });
+  if (collapsible && isMobile && collapseChoice === null) setCollapsed(true);
+  const collapsed = collapsible && (collapseChoice ?? isMobile);
 
   const [hidden, setHidden] = useState(() => {
     try {
@@ -40,17 +45,13 @@ export function TwoFactorBanner({
   });
 
   useEffect(() => {
-    if (!collapsible || !isMobile || typeof window === "undefined") return;
+    if (!collapsible || collapseChoice === null) return;
     try {
-      if (window.localStorage.getItem(collapseStorageKey) === null) {
-        setCollapsed(true);
-        window.localStorage.setItem(collapseStorageKey, "true");
-      }
+      window.localStorage.setItem(collapseStorageKey, String(collapseChoice));
     } catch {
-      // A mobile-first default is still useful when storage is unavailable.
-      setCollapsed(true);
+      // Persistence is best effort; the current choice remains available.
     }
-  }, [collapseStorageKey, collapsible, isMobile]);
+  }, [collapseStorageKey, collapsible, collapseChoice]);
 
   const status = useQuery({
     queryKey: ["two-factor-status"],
@@ -68,29 +69,16 @@ export function TwoFactorBanner({
   const laterText = t("security.later");
 
   const handleToggle = (event: React.SyntheticEvent<HTMLDetailsElement>) => {
-    if (!collapsible) return;
-    setCollapsed(!event.currentTarget.open);
-  };
-
-  const handleSummaryClick = (event: React.MouseEvent<HTMLElement>) => {
-    if (!collapsible) return;
-    const details = event.currentTarget.parentElement as HTMLDetailsElement | null;
-    if (!details) return;
-    window.setTimeout(() => {
-      const nextCollapsed = !details.open;
-      setCollapsed(nextCollapsed);
-      try {
-        window.localStorage.setItem(collapseStorageKey, String(nextCollapsed));
-      } catch {
-        // Local persistence is best effort; security controls remain available in-session.
-      }
-    }, 0);
+    const nextCollapsed = !event.currentTarget.open;
+    if (collapsible && nextCollapsed !== collapsed) setCollapsed(nextCollapsed);
   };
 
   const remindLater = () => {
     try {
       localStorage.setItem(storageKey, String(Date.now() + 7 * 24 * 60 * 60 * 1000));
-    } catch {}
+    } catch {
+      // Reminder persistence is best effort; still dismiss for this session.
+    }
     setHidden(true);
   };
 
@@ -133,7 +121,7 @@ export function TwoFactorBanner({
       onToggle={handleToggle}
       data-collapsed={collapsed ? "true" : "false"}
     >
-      <summary onClick={handleSummaryClick} className="mx-3 mt-3 cursor-pointer rounded-xl border border-primary/20 bg-primary/5 px-4 py-2 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:mx-4">
+      <summary className="mx-3 mt-3 cursor-pointer rounded-xl border border-primary/20 bg-primary/5 px-4 py-2 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:mx-4">
         {title}
       </summary>
       {content}

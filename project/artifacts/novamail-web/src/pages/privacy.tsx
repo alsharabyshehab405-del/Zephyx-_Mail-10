@@ -157,9 +157,6 @@ const copies: Record<string, { home: string; title: string; updated: string; sec
   },
 } as const;
 
-export default function Privacy() {
-  const { locale } = useI18n();
-
 // PRIVACY_EXTRA_LANGUAGES
 Object.assign(copies, {
   "it": {
@@ -359,9 +356,10 @@ Object.assign(copies, {
   }
 });
 
-  // zh-CN alias for zh
-  if (locale === "zh-CN" && !copies["zh-CN"] && copies["zh"]) { copies["zh-CN"] = copies["zh"]; }
-  const copy = copies[locale as keyof typeof copies] ?? copies.en;
+export default function Privacy() {
+  const { locale } = useI18n();
+
+  const copy = copies[locale] ?? (locale === "zh-CN" ? copies.zh : undefined) ?? copies.en;
   const rtl = locale === "ar" || locale === "ur";
   const BackIcon = rtl ? ArrowRight : ArrowLeft;
 

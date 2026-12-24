@@ -1,9 +1,8 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
-import { db, emailsTable, type EmailAddress } from "@workspace/db";
+import { db, emailsTable } from "@workspace/db";
 import { logger } from "../../lib/logger.js";
 import { redactAiText } from "./ai.redaction.js";
 import { classifyEmailCategory, type CategoryReason } from "../emails/category.service.js";
-import type { EmailCategory } from "@workspace/db";
 import { AiRequestPolicy } from "./ai-policy.js";
 import { emptyProviderOutputError, providerHttpError } from "./ai-errors.js";
 import { buildThreadText } from "./ai-thread.js";
@@ -22,7 +21,7 @@ const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models
 const aiRequestPolicy = new AiRequestPolicy();
 
 function cleanText(value: unknown): string {
-  return typeof value === "string" ? value.replace(/\u0000/g, "").trim() : "";
+  return typeof value === "string" ? value.replaceAll("\u0000", "").trim() : "";
 }
 
 export async function generateText(systemInstruction: string, userPrompt: string, options: { scopeKey: string; consentGranted: boolean; translation?: boolean; memory?: boolean }): Promise<string> {

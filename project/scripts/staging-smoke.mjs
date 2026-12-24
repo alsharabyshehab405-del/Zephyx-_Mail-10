@@ -176,7 +176,6 @@ try {
     body: JSON.stringify({ platform: "web", pushToken: `staging-push-${runId}` }),
   });
   expectStatus(result, 201, "notification device registration");
-  const deviceId = result.body?.id;
   record("notification device registration", "PASS");
 
   result = await request("/api/notifications/preferences", { headers: auth() });

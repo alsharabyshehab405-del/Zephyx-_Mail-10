@@ -16,13 +16,6 @@ import { getIntlLocale } from "@/lib/i18n-config";
 import { cn } from "@/lib/utils";
 import { createTask } from "@/lib/feature-api";
 
-const LABEL_PRIORITY = [
-  "UNREAD",
-  "IMPORTANT",
-  "CATEGORY_PERSONAL",
-  "INBOX",
-];
-
 function getDisplayLabels(
   labels: string[] | null | undefined,
   isRead: boolean,

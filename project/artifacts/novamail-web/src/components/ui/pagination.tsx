@@ -1,5 +1,6 @@
 import * as React from 'react';
-import { ButtonProps, buttonVariants } from '@/components/ui/button';
+import { ButtonProps } from '@/components/ui/button';
+import { buttonVariants } from "@/components/ui/style-variants";
 import { cn } from '@/lib/utils';
 import { ChevronLeft, ChevronRight, MoreHorizontal } from 'lucide-react';
 

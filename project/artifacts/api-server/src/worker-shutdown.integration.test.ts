@@ -145,7 +145,7 @@ describe("real BullMQ Worker graceful shutdown", () => {
     const item = await fixture("fast");
     let started!: () => void;
     const startedPromise = new Promise<void>((resolve) => { started = resolve; });
-    const h = await harness(async (job) => {
+    const h = await harness(async () => {
       started();
       await wait(20);
       await completeOutboxJob(item.outboxId);

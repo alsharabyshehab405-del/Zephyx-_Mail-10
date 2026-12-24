@@ -15,7 +15,7 @@ const TOKEN = /\b(?:sk|ghp|xoxb|AIza)[A-Za-z0-9_-]{10,}\b/g;
 /** Light-weight redaction for text written by the provider itself (answers, recommendations). */
 export function sanitizeProviderText(value: string, maxLength: number): string {
   return value
-    .replace(/\u0000/g, "")
+    .replaceAll("\u0000", "")
     .replace(EMAIL, "[redacted-email]")
     .replace(BEARER, "Bearer [redacted]")
     .replace(CREDENTIAL, "$1: [redacted]")
@@ -25,7 +25,7 @@ export function sanitizeProviderText(value: string, maxLength: number): string {
 /** Full redaction for message content that is sent to the provider. */
 export function redactedText(value: string | null | undefined, maxLength: number): string {
   return (value ?? "")
-    .replace(/\u0000/g, "")
+    .replaceAll("\u0000", "")
     .replace(EMAIL, "[redacted-email]")
     .replace(PHONE, "[redacted-phone]")
     .replace(LONG_NUMBER, "[redacted-number]")

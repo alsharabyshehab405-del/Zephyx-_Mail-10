@@ -1,10 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, asc, count, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
 import {
   auditLogsTable,
-  emailSecurityReportsTable,
   emailSecurityFeedbackTable,
-  emailThreatAnalysesTable,
   emailAiPhishingAnalysesTable,
   organizationsTable,
   organizationApiKeysTable,
@@ -611,7 +609,7 @@ export async function renderSecurityPdf(
     drawArabic(arabicFont, arabic, 555, 737, 10, "0.30 0.35 0.42"),
   ];
 
-  let page: string[] = header("Enterprise Security Report", "تقرير أمان المؤسسة");
+  const page: string[] = header("Enterprise Security Report", "تقرير أمان المؤسسة");
   page.push(pdfRect(40, 642, 515, 72));
   const organizationName = summary.organization?.name || "Not configured";
   if (hasArabic(organizationName)) page.push(drawMixedRtl(arabicFont, latinFont, organizationName, 540, 688, 16));

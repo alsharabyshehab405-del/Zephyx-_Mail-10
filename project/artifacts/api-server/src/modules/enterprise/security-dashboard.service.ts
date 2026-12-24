@@ -31,7 +31,7 @@ export async function getOrganizationSecurityDashboard(userId: string, organizat
   const phishing = recent.filter(({ analysis }) => analysis.verdict === "dangerous" || analysis.verdict === "blocked" || analysis.verdict === "suspicious");
   const domainCounts = new Map<string, number>();
   const userCounts = new Map<string, { userId: string; name: string; count: number }>();
-  for (const { analysis, email, user } of phishing) {
+  for (const { email, user } of phishing) {
     const domain = domainOf(email.fromEmail);
     domainCounts.set(domain, (domainCounts.get(domain) ?? 0) + 1);
     const existing = userCounts.get(user.id) ?? { userId: user.id, name: user.displayName ?? `${user.firstName} ${user.lastName}`.trim(), count: 0 };

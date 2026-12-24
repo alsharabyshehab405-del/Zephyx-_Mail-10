@@ -1,3 +1,4 @@
+import { warnings, type Mail, type Item, type Report } from "./mail-memory-logic";
 import {Comparison,MemoryCenter} from "./memory-center";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
@@ -8,12 +9,6 @@ import { isRtlLocale } from "@/lib/i18n-config";
 import { createTask, featureRequest, listCalendarEvents, listTasks, updateTask } from "@/lib/feature-api";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 
-type Mail={thread?:unknown;id:string;text:string;subject:string;date?:string;sender?:string;provider?:string;
-  role:"received"|"sent"|"draft"|"unknown";files?:boolean;clipped?:boolean;local?:boolean};
-type Citation={index:number;quote:string};
-type Item={kind:"pending"|"answered"|"mine"|"theirs"|"risk"|"change"|"answer"|"meeting"|"fulfilled";
-  title:string;first:Citation;next:Citation|null;due:string;end:string};
-type Report={items:Item[];state:string};
 const button="min-h-11 rounded-xl border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50";
 const field="min-h-11 min-w-0 w-full rounded-xl border bg-background p-2 text-base";
 const card="min-w-0 rounded-2xl border bg-card p-3 space-y-2";
@@ -28,42 +23,6 @@ function localInput(date:string){
 function normalize(row:Mail):Mail{
   return {...row,date:iso(row.date),clipped:row.clipped||row.text.length>12000,text:row.text.slice(0,12000)};
 }
-function warnings(mail:Mail){
-  const missing=mail.role==="draft" && !mail.files &&
-    /مرفق|أرفقت|ارفق|attach(?:ed|ment)|anhang|anbei|adjunt|pièce jointe|anexo|allegat|вложен|прикреп|ekte|添付|附件|첨부|संलग्न|lampir|منسلک/iu.test(mail.text);
-  const sensitive=/(?:password|api[-_ ]?key|otp|passcode|verification code|كلمة المرور|رمز التحقق|رمز الدخول)\s*[:=]?\s*\S{3,}|(?:[0-9][ -]?){13,19}/iu.test(mail.text);
-  return {missing,sensitive};
-}
-export async function checkBeforeSend(draft:{text:string;files:boolean;reply?:string;locale:string},t:(key:string)=>string){
-  const local=warnings({...draft,role:"draft",subject:"",id:"draft"});
-  const alerts:string[]=[];
-  if(local.missing)alerts.push(t("memory.missing"));
-
-  if(local.sensitive)alerts.push(t("memory.sensitive"));
-  // Never forward a sensitive draft automatically. Offline sends still get local checks.
-  if(!local.sensitive && navigator.onLine && draft.text.trim()){
-    try{
-      const signal=AbortSignal.timeout(35000);
-      const status=await featureRequest<{enabled:boolean}>("/ai/memory/check-enabled",{method:"POST",body:"{}",signal});
-      if(status.enabled){
-        const report=await featureRequest<Report>("/ai/memory/preflight",{method:"POST",signal,
-          body:JSON.stringify({...draft,offset:-new Date().getTimezoneOffset()})});
-        if(report.state!=="READY" && report.state!=="OFF")alerts.push(t("email.aiNotConfigured"));
-        for(const item of report.items){
-          if(["change","pending","risk"].includes(item.kind))alerts.push(t("memory."+item.kind)+" · "+item.title);
-        }
-        const meetings=report.items.filter(x=>x.kind==="meeting");
-        if(meetings.length){
-          const {events}=await listCalendarEvents();
-          for(const event of events)if(meetings.some(x=>Date.parse(event.startsAt)<Date.parse(x.end) && Date.parse(event.endsAt)>Date.parse(x.due)))
-            alerts.push(t("memory.conflict")+" · "+event.title);
-        }
-      }
-    }catch{alerts.push(t("memory.preflight")+" · "+t("common.error"));}
-  }
-  return !alerts.length || window.confirm(alerts.join("\n")+"\n\n"+t("memory.proceed"));
-}
-
 function related(seed?:Mail):Mail[]|undefined {
   if(!seed || !Array.isArray(seed.thread))return;
   const rows:Mail[]=[];
@@ -263,17 +222,20 @@ function Workspace({seed}:{seed?:Mail}){
 }
 
 export function MailMemory({read}:{read:()=>Mail}){
-  const {t,locale}=useI18n();
   const {user}=useAuth();
+  return <MailMemoryDialog key={user?.id ?? ""} owner={user?.id} read={read}/>;
+}
+
+function MailMemoryDialog({read,owner}:{read:()=>Mail;owner?:string}){
+  const {t,locale}=useI18n();
   const [seed,setSeed]=useState<Mail>();
-  useEffect(()=>{setSeed(undefined);},[user?.id]);
   return <Dialog open={!!seed} onOpenChange={v=>{if(!v)setSeed(undefined);}}>
     <button type="button" className="flex min-h-11 shrink-0 items-center gap-2 rounded-xl border px-3 text-sm font-medium"
       onClick={()=>setSeed(read())}><BrainCircuit className="size-4 text-violet-500"/>{t("memory.title")}</button>
     <DialogContent dir={isRtlLocale(locale)?"rtl":"ltr"} onKeyDown={e=>e.stopPropagation()}
       className="max-h-[88dvh] w-[94vw] overflow-y-auto p-4 pt-10">
       <DialogTitle>Zephyx Memory</DialogTitle><DialogDescription>{t("memory.title")}</DialogDescription>
-      {seed && user && <Workspace key={user.id} seed={seed}/>}
+      {seed && owner && <Workspace key={owner} seed={seed}/>}
     </DialogContent>
   </Dialog>;
 }
@@ -281,6 +243,11 @@ export function MailMemory({read}:{read:()=>Mail}){
 function Board(){
   const {t,locale}=useI18n();
   const [tasks,setTasks]=useState<Array<Awaited<ReturnType<typeof listTasks>>["tasks"][number] & {notes?:string}>>([]);
+  const [now,setNow]=useState(()=>Date.now());
+  useEffect(()=>{
+    const timer=setInterval(()=>setNow(Date.now()),30000);
+    return ()=>clearInterval(timer);
+  },[]);
   const [error,setError]=useState(false);
   const [busy,setBusy]=useState(false);
   async function load(id?:string){
@@ -290,7 +257,7 @@ function Board(){
       const data=await listTasks();
       setTasks(data.tasks.filter(a=>a.status==="open" && a.title.startsWith(stamp))
         .sort((a,b)=>(a.dueAt||"z").localeCompare(b.dueAt||"z")));
-    }catch{setError(true);}finally{setBusy(false);}
+    }catch{setError(true);}finally{setBusy(false);setNow(Date.now());}
   }
   useEffect(()=>{
     const reload=()=>void load();
@@ -302,7 +269,7 @@ function Board(){
       <button className={button} disabled={busy} onClick={()=>void load()}>{busy?t("common.loading"):"↻ "+t("tasks.title")}</button></div>
     {error && <p role="alert">{t("common.error")}</p>}
     {tasks.map(task=><div key={task.id} className="flex items-center justify-between gap-2 border-t pt-2 text-sm [overflow-wrap:anywhere]">
-      <div><bdi>{task.title.slice(stamp.length)}</bdi>{task.notes && <details><summary>{t("provider.originalText")}</summary><p className="whitespace-pre-wrap" dir="auto">{task.notes}</p></details>}{task.dueAt && <time className={Date.parse(task.dueAt)<Date.now()?"block font-medium text-destructive":"block"}>{new Date(task.dueAt).toLocaleString(locale)}</time>}</div>
+      <div><bdi>{task.title.slice(stamp.length)}</bdi>{task.notes && <details><summary>{t("provider.originalText")}</summary><p className="whitespace-pre-wrap" dir="auto">{task.notes}</p></details>}{task.dueAt && <time className={Date.parse(task.dueAt)<now?"block font-medium text-destructive":"block"}>{new Date(task.dueAt).toLocaleString(locale)}</time>}</div>
       <button className={button} disabled={busy} aria-label={t("tasks.completeAria",{title:task.title})} onClick={()=>void load(task.id)}>✓</button>
     </div>)}
   </section>;

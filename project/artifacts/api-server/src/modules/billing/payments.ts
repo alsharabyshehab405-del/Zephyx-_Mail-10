@@ -1,3 +1,4 @@
+import { logger } from "../../lib/logger.js";
 import express, { type Express } from "express";
 import { registerRecurring, handleRecurring } from "./recurring.js";
 import Stripe from "stripe";
@@ -72,7 +73,7 @@ export function registerCheckout(app: Express) {
       if (!url) { res.sendStatus(url === null ? 404 : 409); return; }
       res.set("Cache-Control","no-store").json({url});
     } catch (error) {
-      console.error("Stripe Checkout", parsed.data, error instanceof Error ? error.name : "error");
+      logger.error(`Stripe Checkout failed: ${error instanceof Error ? error.name : "error"}`);
       res.status(502).json({error:"CHECKOUT_UNAVAILABLE"});
     }
   });
@@ -88,7 +89,7 @@ export function registerStripeWebhook(app: Express) {
     } catch { res.sendStatus(400); return; }
     try {
       if (await handleRecurring(client(), event)) { res.sendStatus(200); return; }
-    } catch { console.error("Stripe recurring settlement", event.id); res.sendStatus(500); return; }
+    } catch { logger.error(`Stripe recurring settlement failed: ${event.id}`); res.sendStatus(500); return; }
     if (event.type !== "checkout.session.completed") { res.sendStatus(200); return; }
     const session = event.data.object;
     const id = session.metadata?.zephyxInvoice;
@@ -116,7 +117,7 @@ export function registerStripeWebhook(app: Express) {
       });
       res.sendStatus(200);
     } catch (error) {
-      console.error("Stripe settlement", event.id, id, error instanceof Error ? error.name : "error");
+      logger.error(`Stripe settlement failed: ${event.id} (${error instanceof Error ? error.name : "error"})`);
       res.sendStatus(500);
     }
   });

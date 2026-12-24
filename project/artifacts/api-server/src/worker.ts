@@ -15,7 +15,7 @@ export const activeJobTracker = createActiveJobTracker();
 const testHangingProcessor = process.env.NODE_ENV !== "production" && process.env.WORKER_TEST_HANG_PROCESSOR === "true";
 const readinessMarker = "/tmp/zephyx-worker-ready";
 function clearReadinessMarker(): void {
-  try { unlinkSync(readinessMarker); } catch {}
+  try { unlinkSync(readinessMarker); } catch { /* Best-effort readiness marker cleanup. */ }
 }
 
 export const worker = new Worker<EmailDispatchJob>(

@@ -1,4 +1,4 @@
-import {useState,useEffect,useRef} from "react";
+import {useState,useEffect,useRef,useCallback} from "react";
 import {Link} from "wouter";
 import {useAuth} from "@/hooks/use-auth";
 import {useI18n} from "@/hooks/use-i18n";
@@ -12,8 +12,8 @@ type Data={settings?:Pref;items:Entry[];late:Late[];configured:boolean};
 const initial:Pref={enabled:false,preflight:false,hours:0};
 const btn="min-h-11 rounded-xl border px-3 text-sm disabled:opacity-50";
 const box="min-w-0 space-y-3 rounded-2xl border bg-card p-3 text-sm [overflow-wrap:anywhere]";
-function call<T>(action:string,payload:unknown={}){
-  return featureRequest<T>("/ai/memory/"+action,{method:"POST",body:JSON.stringify(payload)});
+function call<T>(action:string,payload:unknown={},signal?:AbortSignal){
+  return featureRequest<T>("/ai/memory/"+action,{method:"POST",body:JSON.stringify(payload),signal});
 }
 
 export function Comparison({before,after}:{before:string;after:string}){
@@ -29,15 +29,16 @@ export function Comparison({before,after}:{before:string;after:string}){
 export function MemoryAlerts(){
   const {user}=useAuth();
   const {t}=useI18n();
+  const userId=user?.id;
   const [owner,setOwner]=useState("");
   const [count,setCount]=useState(0);
   useEffect(()=>{
-    if(!user)return;
+    if(!userId)return;
     let live=true;
     const poll=()=>{
       if(document.hidden||!navigator.onLine)return;
       void call<{late:Late[]}>("alerts").then(data=>{
-        if(live){setOwner(user.id);setCount(data.late.length);}
+        if(live){setOwner(userId);setCount(data.late.length);}
       }).catch(()=>{if(live)setCount(0);});
     };
     poll();
@@ -45,7 +46,7 @@ export function MemoryAlerts(){
     document.addEventListener("visibilitychange",poll);
     window.addEventListener("zephyx:late",poll);
     return ()=>{live=false;clearInterval(timer);document.removeEventListener("visibilitychange",poll);window.removeEventListener("zephyx:late",poll);};
-  },[user?.id]);
+  },[userId]);
   return user && user.id===owner && count>0?<Link href="/memory" className="block bg-amber-500/15 px-2 py-1 text-center text-sm">
     {t("memory.late")} · {count}</Link>:null;
 }
@@ -55,10 +56,10 @@ export function MemoryCenter(){
   const [pref,setPref]=useState(initial);
   const [data,setData]=useState<Data>();
   const [error,setError]=useState(false);
-  const [busy,setBusy]=useState(false);
+  const [busy,setBusy]=useState(true);
   const [filter,setFilter]=useState("");
   const lock=useRef(false);
-  async function refresh(action="dashboard",payload:unknown={},reset=false){
+  const refresh=useCallback(async (action="dashboard",payload:unknown={},reset=false)=>{
     if(lock.current)return;
     lock.current=true;setBusy(true);setError(false);
     try{
@@ -67,12 +68,22 @@ export function MemoryCenter(){
       if(reset)setPref(current.settings??initial);
       if(action!=="dashboard")window.dispatchEvent(new Event("zephyx:late"));
     }catch{setError(true);}finally{lock.current=false;setBusy(false);}
-  }
-  useEffect(()=>{
-    void refresh("dashboard",{},true);
-    const timer=setInterval(()=>{if(!document.hidden && navigator.onLine)void refresh();},60000);
-    return ()=>clearInterval(timer);
   },[]);
+  useEffect(()=>{
+    const controller=new AbortController();
+    lock.current=true;
+    void call<Data>("dashboard",{},controller.signal).then(current=>{
+      if(controller.signal.aborted)return;
+      setData(current);
+      setPref(current.settings??initial);
+    }).catch(()=>{
+      if(!controller.signal.aborted)setError(true);
+    }).finally(()=>{
+      if(!controller.signal.aborted){lock.current=false;setBusy(false);}
+    });
+    const timer=setInterval(()=>{if(!document.hidden && navigator.onLine)void refresh();},60000);
+    return ()=>{controller.abort();clearInterval(timer);};
+  },[refresh]);
   const save=()=>{
     if((pref.enabled||pref.preflight)&&!window.confirm(t("memory.disclosure")))return;
     void refresh("settings",{...pref,locale,offset:-new Date().getTimezoneOffset(),consentGranted:pref.enabled||pref.preflight},true);

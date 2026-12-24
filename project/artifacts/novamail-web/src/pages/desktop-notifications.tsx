@@ -30,7 +30,6 @@ export default function DesktopNotifications() {
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoadFailed(false);
     featureRequest<Preferences>(path, { signal: controller.signal })
       .then(result => { if (!controller.signal.aborted) setPrefs(result); })
       .catch(() => { if (!controller.signal.aborted) setLoadFailed(true); });
@@ -98,7 +97,7 @@ export default function DesktopNotifications() {
           <input type="checkbox" checked={prefs[key]} disabled={busy} onChange={() => toggle(key)} />
           {label(key)}
         </label>
-      ) : loadFailed ? <button className={button} onClick={() => setAttempt(a => a + 1)}>{label("retry")}</button> : <p>{label("loading")}</p>}
+      ) : loadFailed ? <button className={button} onClick={() => { setLoadFailed(false); setAttempt(a => a + 1); }}>{label("retry")}</button> : <p>{label("loading")}</p>}
     </section>
     <MailAlertOptions />
     <p role="status" aria-live="polite">{notice && label(notice)}</p>

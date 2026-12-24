@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useAuth } from "@/hooks/use-auth";
 import {
   Activity,
   Bell,
@@ -52,19 +53,53 @@ function formatDate(value: string, locale?: string) {
   ).format(new Date(value));
 }
 
+type OrganizationSnapshot = {
+  id: string;
+  summary: OrganizationSecuritySummary;
+  dashboard: SecurityDashboard;
+  incidents: SecurityIncident[];
+  members: Array<{ id: string; email: string; name: string; role: string }>;
+  auditLogs: Array<{ id: string; action: string; success: boolean; createdAt: string }>;
+  apiKeys: Array<{ id: string; name: string; keyPrefix: string; revokedAt: string | null; createdAt: string }>;
+  webhooks: Array<{ id: string; url: string; active: boolean; events: string[]; failureCount: number; lastDeliveryAt: string | null; secretNeedsRotation: boolean }>;
+};
+
+async function loadOrganizationSnapshot(id: string): Promise<OrganizationSnapshot> {
+  const [summary, dashboard, incidents, members, logs, keys, webhooks] = await Promise.all([
+    getOrganizationSecuritySummary(id),
+    getOrganizationSecurityDashboard(id),
+    listSecurityIncidents(id),
+    listOrganizationMembers(id),
+    listOrganizationAuditLogs(id),
+    listOrganizationApiKeys(id),
+    listOrganizationWebhooks(id),
+  ]);
+  return { id, summary, dashboard, incidents: incidents.incidents, members: members.members,
+    auditLogs: logs.logs, apiKeys: keys.apiKeys, webhooks: webhooks.webhooks };
+}
+
 export default function EnterpriseSecurity() {
+  const { user } = useAuth();
+  return <EnterpriseSecurityContent key={user?.id ?? ""} />;
+}
+
+function EnterpriseSecurityContent() {
   const { locale, t } = useI18n();
   const isRtl = locale === "ar" || locale === "ur";
   const [organizations, setOrganizations] = useState<EnterpriseOrganization[]>([]);
   const [organizationId, setOrganizationId] = useState("");
-  const [summary, setSummary] = useState<OrganizationSecuritySummary | null>(null);
-  const [securityDashboard, setSecurityDashboard] = useState<SecurityDashboard | null>(null);
+  const [snapshot, setSnapshot] = useState<OrganizationSnapshot | null>(null);
+  const currentSnapshot = snapshot?.id === organizationId ? snapshot : null;
+  const summary = currentSnapshot?.summary ?? null;
+  const securityDashboard = currentSnapshot?.dashboard ?? null;
+  const incidents = currentSnapshot?.incidents ?? [];
+  const members = currentSnapshot?.members ?? [];
+  const auditLogs = currentSnapshot?.auditLogs ?? [];
+  const apiKeys = currentSnapshot?.apiKeys ?? [];
+  const webhooks = currentSnapshot?.webhooks ?? [];
   const [assistantResponse, setAssistantResponse] = useState<SecurityAssistantResponse | null>(null);
-  const [incidents, setIncidents] = useState<SecurityIncident[]>([]);
-  const [members, setMembers] = useState<Array<{ id: string; email: string; name: string; role: string }>>([]);
-  const [auditLogs, setAuditLogs] = useState<Array<{ id: string; action: string; success: boolean; createdAt: string }>>([]);
-  const [apiKeys, setApiKeys] = useState<Array<{ id: string; name: string; keyPrefix: string; revokedAt: string | null; createdAt: string }>>([]);
-  const [webhooks, setWebhooks] = useState<Array<{ id: string; url: string; active: boolean; events: string[]; failureCount: number; lastDeliveryAt: string | null; secretNeedsRotation: boolean }>>([]);
+  const activeOrganization = useRef("");
+  const requestSequence = useRef(0);
   const [newOrg, setNewOrg] = useState("");
   const [incidentTitle, setIncidentTitle] = useState("");
   const [incidentDescription, setIncidentDescription] = useState("");
@@ -88,46 +123,73 @@ export default function EnterpriseSecurity() {
     blocked: { label: t("email.securityStateBlocked"), description: t("enterprise.riskBlockedDescription"), icon: X, className: "text-slate-800 bg-slate-100/80 border-slate-300 dark:bg-slate-900 dark:text-slate-300 dark:border-slate-700" },
   } as const;
 
-  async function refreshOrganizations() {
-    const result = await listEnterpriseOrganizations();
-    setOrganizations(result.organizations);
-    if (!organizationId && result.organizations[0]) setOrganizationId(result.organizations[0].id);
+  function chooseOrganization(id: string) {
+    if (id === organizationId) return;
+    activeOrganization.current = id;
+    ++requestSequence.current;
+    setOrganizationId(id);
+    setSnapshot(null);
+    setOneTimeSecret("");
+    setAssistantResponse(null);
+    setAssistantQuestion("");
+    setIncidentTitle("");
+    setIncidentDescription("");
+    setApiKeyName("");
+    setWebhookUrl("");
+    setError("");
   }
 
   async function refreshOrganization(id: string) {
-    if (!id) return;
-    const [nextSummary, nextDashboard, nextIncidents, nextMembers, nextLogs, nextKeys, nextWebhooks] = await Promise.all([
-      getOrganizationSecuritySummary(id),
-      getOrganizationSecurityDashboard(id),
-      listSecurityIncidents(id),
-      listOrganizationMembers(id),
-      listOrganizationAuditLogs(id),
-      listOrganizationApiKeys(id),
-      listOrganizationWebhooks(id),
-    ]);
-    setSummary(nextSummary);
-    setSecurityDashboard(nextDashboard);
-    setIncidents(nextIncidents.incidents);
-    setMembers(nextMembers.members);
-    setAuditLogs(nextLogs.logs);
-    setApiKeys(nextKeys.apiKeys);
-    setWebhooks(nextWebhooks.webhooks);
+    if (!id || activeOrganization.current !== id) return;
+    const request = ++requestSequence.current;
+    const next = await loadOrganizationSnapshot(id);
+    if (activeOrganization.current === id && requestSequence.current === request) setSnapshot(next);
   }
 
-  useEffect(() => { void refreshOrganizations().catch((cause) => setError(cause instanceof Error ? cause.message : "Unable to load organizations")); }, []);
-  useEffect(() => { void refreshOrganization(organizationId).catch((cause) => setError(cause instanceof Error ? cause.message : "Unable to load security data")); }, [organizationId]);
+  useEffect(() => {
+    let active = true;
+    void listEnterpriseOrganizations().then(({ organizations: result }) => {
+      if (!active) return;
+      setOrganizations(result);
+      setOrganizationId(current => current || result[0]?.id || "");
+    }).catch(cause => {
+      if (active) setError(cause instanceof Error ? cause.message : "Unable to load organizations");
+    });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    activeOrganization.current = organizationId;
+    const request = ++requestSequence.current;
+    if (!organizationId) return;
+    let active = true;
+    void loadOrganizationSnapshot(organizationId).then(next => {
+      if (active && activeOrganization.current === organizationId && requestSequence.current === request) setSnapshot(next);
+    }).catch(cause => {
+      if (active && activeOrganization.current === organizationId && requestSequence.current === request) {
+        setError(cause instanceof Error ? cause.message : "Unable to load security data");
+      }
+    });
+    return () => {
+      active = false;
+      if (activeOrganization.current === organizationId) activeOrganization.current = "";
+    };
+  }, [organizationId]);
 
   async function run(action: () => Promise<void>) {
     setError("");
-    try { await action(); } catch (cause) { setError(cause instanceof Error ? cause.message : "Request failed"); }
+    const scope = activeOrganization.current;
+    try { await action(); } catch (cause) {
+      if (scope === activeOrganization.current) setError(cause instanceof Error ? cause.message : "Request failed");
+    }
   }
-  async function createOrg() { await run(async () => { const created = await createEnterpriseOrganization(newOrg); setNewOrg(""); setOrganizations((current) => [...current, created]); setOrganizationId(created.id); }); }
-  async function createIncident() { if (!organizationId || !incidentTitle.trim()) return; await run(async () => { await createSecurityIncident(organizationId, { title: incidentTitle, description: incidentDescription, severity: "medium" }); setIncidentTitle(""); setIncidentDescription(""); await refreshOrganization(organizationId); }); }
-  async function createKey() { if (!organizationId || !apiKeyName.trim()) return; await run(async () => { const created = await createOrganizationApiKey(organizationId, apiKeyName); setApiKeyName(""); setOneTimeSecret(created.secret); await refreshOrganization(organizationId); }); }
-  async function createHook() { if (!organizationId || !webhookUrl.trim()) return; await run(async () => { const created = await createOrganizationWebhook(organizationId, { url: webhookUrl, events: ["incident.created", "incident.updated", "api_key.created"] }); setWebhookUrl(""); setOneTimeSecret(created.secret); await refreshOrganization(organizationId); }); }
-  async function rotateHook(webhookId: string) { if (!organizationId || !canManage) return; await run(async () => { const created = await rotateOrganizationWebhookSecret(organizationId, webhookId); setOneTimeSecret(created.secret); await refreshOrganization(organizationId); }); }
+  async function createOrg() { await run(async () => { const created = await createEnterpriseOrganization(newOrg); setNewOrg(""); setOrganizations((current) => [...current, created]); chooseOrganization(created.id); }); }
+  async function createIncident() { if (!organizationId || !incidentTitle.trim()) return; await run(async () => { await createSecurityIncident(organizationId, { title: incidentTitle, description: incidentDescription, severity: "medium" }); if (activeOrganization.current === organizationId) { setIncidentTitle(""); setIncidentDescription(""); } await refreshOrganization(organizationId); }); }
+  async function createKey() { if (!organizationId || !apiKeyName.trim()) return; await run(async () => { const created = await createOrganizationApiKey(organizationId, apiKeyName); if (activeOrganization.current === organizationId) { setApiKeyName(""); setOneTimeSecret(created.secret); } await refreshOrganization(organizationId); }); }
+  async function createHook() { if (!organizationId || !webhookUrl.trim()) return; await run(async () => { const created = await createOrganizationWebhook(organizationId, { url: webhookUrl, events: ["incident.created", "incident.updated", "api_key.created"] }); if (activeOrganization.current === organizationId) { setWebhookUrl(""); setOneTimeSecret(created.secret); } await refreshOrganization(organizationId); }); }
+  async function rotateHook(webhookId: string) { if (!organizationId || !canManage) return; await run(async () => { const created = await rotateOrganizationWebhookSecret(organizationId, webhookId); if (activeOrganization.current === organizationId) setOneTimeSecret(created.secret); await refreshOrganization(organizationId); }); }
   async function toggleAiPhishing() { if (!organizationId || !summary || !canManage) return; setAiPhishingBusy(true); await run(async () => { await updateOrganizationAiPhishing(organizationId, !summary.aiPhishing.enabled); await refreshOrganization(organizationId); }); setAiPhishingBusy(false); }
-  async function askAssistant() { if (!organizationId || !assistantQuestion.trim()) return; setAssistantBusy(true); await run(async () => { const response = await askOrganizationSecurityAssistant(organizationId, assistantQuestion.trim(), locale); setAssistantResponse(response); setAssistantQuestion(""); }); setAssistantBusy(false); }
+  async function askAssistant() { if (!organizationId || !assistantQuestion.trim()) return; setAssistantBusy(true); await run(async () => { const response = await askOrganizationSecurityAssistant(organizationId, assistantQuestion.trim(), locale); if (activeOrganization.current === organizationId) { setAssistantResponse(response); setAssistantQuestion(""); } }); setAssistantBusy(false); }
   async function download(extension: "csv" | "pdf") {
     if (!organizationId || downloading) return;
     setDownloading(extension); setError("");
@@ -201,7 +263,7 @@ export default function EnterpriseSecurity() {
 
             {!dismissed && <section className="mb-5 rounded-2xl border border-blue-100 bg-blue-50/70 p-4 shadow-sm dark:border-blue-900 dark:bg-blue-950/20"><div className="flex items-center justify-between gap-3"><div><h2 className="font-semibold">{t("enterprise.onboardingTitle")}</h2><p className="mt-1 text-sm text-muted-foreground">{t("enterprise.onboardingDescription")}</p></div><Button variant="ghost" onClick={dismissOnboarding}>×</Button></div><div className="mt-4 grid gap-2 sm:grid-cols-3"><Step text={t("enterprise.onboardingStep1")} /><Step text={t("enterprise.onboardingStep2")} /><Step text={t("enterprise.onboardingStep3")} /></div></section>}
 
-            <section className="mb-5 rounded-2xl border bg-white p-3 shadow-sm dark:bg-slate-900 sm:p-4"><div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between"><div className="flex items-center gap-3"><div className="grid h-11 w-11 place-items-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950/30"><Users className="h-5 w-5" /></div><div><p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">{t("enterprise.organization")}</p><p className="truncate text-base font-semibold sm:text-lg">{selected?.name ?? t("enterprise.selectOrg")}</p><p className="text-[11px] text-muted-foreground">{copy("Enterprise Plan","الخطة المؤسسية")}</p></div></div><div className="flex w-full flex-col gap-2 sm:flex-row lg:w-auto lg:min-w-[520px]"><select value={organizationId} onChange={(event) => setOrganizationId(event.target.value)} className="h-10 w-full rounded-xl border bg-background px-3 text-sm"><option value="">{t("enterprise.selectOrg")}</option>{organizations.map((organization) => <option key={organization.id} value={organization.id}>{organization.name}</option>)}</select>{(organizations.length === 0 || canManage) && <div className="flex gap-2"><Input value={newOrg} onChange={(event) => setNewOrg(event.target.value)} placeholder={t("enterprise.newOrgNamePlaceholder")} /><Button onClick={() => void createOrg()} disabled={!newOrg.trim()}><Plus className="h-4 w-4" /></Button></div>}</div></div></section>
+            <section className="mb-5 rounded-2xl border bg-white p-3 shadow-sm dark:bg-slate-900 sm:p-4"><div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between"><div className="flex items-center gap-3"><div className="grid h-11 w-11 place-items-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950/30"><Users className="h-5 w-5" /></div><div><p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">{t("enterprise.organization")}</p><p className="truncate text-base font-semibold sm:text-lg">{selected?.name ?? t("enterprise.selectOrg")}</p><p className="text-[11px] text-muted-foreground">{copy("Enterprise Plan","الخطة المؤسسية")}</p></div></div><div className="flex w-full flex-col gap-2 sm:flex-row lg:w-auto lg:min-w-[520px]"><select value={organizationId} onChange={(event) => chooseOrganization(event.target.value)} className="h-10 w-full rounded-xl border bg-background px-3 text-sm"><option value="">{t("enterprise.selectOrg")}</option>{organizations.map((organization) => <option key={organization.id} value={organization.id}>{organization.name}</option>)}</select>{(organizations.length === 0 || canManage) && <div className="flex gap-2"><Input value={newOrg} onChange={(event) => setNewOrg(event.target.value)} placeholder={t("enterprise.newOrgNamePlaceholder")} /><Button onClick={() => void createOrg()} disabled={!newOrg.trim()}><Plus className="h-4 w-4" /></Button></div>}</div></div></section>
             {error && <div role="alert" className="mb-5 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/30">{error}</div>}
 
             {summary && <>

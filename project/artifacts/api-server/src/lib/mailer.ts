@@ -283,19 +283,6 @@ class DevMailer implements Mailer {
   }
 }
 
-class NoopMailer implements Mailer {
-  async sendEmailVerification(): Promise<void> {
-    logger.warn("SMTP is not configured; verification mail was not delivered");
-  }
-
-  async sendPasswordReset(): Promise<void> {
-    logger.warn("SMTP is not configured; password-reset mail was not delivered");
-  }
-  async sendMessage(): Promise<void> {
-    logger.warn("SMTP is not configured; outgoing email was not delivered");
-  }
-}
-
 export class FakeMailer implements Mailer {
   private readonly store = new Map<string, string>();
 

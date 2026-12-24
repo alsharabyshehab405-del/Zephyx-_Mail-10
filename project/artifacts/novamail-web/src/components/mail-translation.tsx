@@ -4,9 +4,21 @@ import { useI18n } from "@/hooks/use-i18n";
 import { featureRequest } from "@/lib/feature-api";
 import { LOCALE_OPTIONS, isRtlLocale, type Locale } from "@/lib/i18n-config";
 
-export function MailTranslation({ text, children }: { text?: string | null; children: ReactNode }) {
-  const { locale, t } = useI18n();
+type MailTranslationProps = { text?: string | null; children: ReactNode };
+
+export function MailTranslation({ text, children }: MailTranslationProps) {
+  const { locale } = useI18n();
   const [target, setTarget] = useState<Locale>(locale);
+  if (!text?.trim()) return <>{children}</>;
+  return <MailTranslationContent key={text} text={text} target={target} setTarget={setTarget}>
+    {children}
+  </MailTranslationContent>;
+}
+
+function MailTranslationContent({ text, children, target, setTarget }: {
+  text: string; children: ReactNode; target: Locale; setTarget: (value: Locale) => void;
+}) {
+  const { locale, t } = useI18n();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -14,10 +26,8 @@ export function MailTranslation({ text, children }: { text?: string | null; chil
   const [original, setOriginal] = useState(true);
   const request = useRef<AbortController | null>(null);
   useEffect(() => {
-    setResult(""); setOriginal(true); setBusy(false); setError(""); setOpen(false);
     return () => { request.current?.abort(); request.current = null; };
-  }, [text]);
-  if (!text?.trim()) return <>{children}</>;
+  }, []);
   const tooLong = text.length > 12000;
   function close() {
     request.current?.abort(); request.current = null;

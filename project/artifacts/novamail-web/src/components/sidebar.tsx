@@ -47,7 +47,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const { t } = useI18n();
   const [location, setLocation] = useLocation();
   const [accountId] = useMailboxSelection();
-  const { user, accessToken } = useAuth();
+  const { user } = useAuth();
   const { data: stats } = useGetInboxStats({
     query: { queryKey: [...getGetInboxStatsQueryKey(), user?.id, accountId], enabled: Boolean(user) },
     request: { headers: { "X-Mailbox-Id": accountId } },

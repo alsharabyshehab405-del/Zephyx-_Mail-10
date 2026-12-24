@@ -88,7 +88,7 @@ describe("SSE cross-replica child-process integration", () => {
 
   it("delivers named events across replicas, enforces isolation, replays bounded history, and consumes tickets once", async () => {
     const replicaA = await startReplica(3311);
-    const replicaB = await startReplica(3312);
+    await startReplica(3312);
     const userA = `sse-user-a-${Date.now()}`;
     const userB = `sse-user-b-${Date.now()}`;
 

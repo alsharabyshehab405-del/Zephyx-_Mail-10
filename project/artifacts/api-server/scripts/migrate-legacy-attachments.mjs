@@ -30,7 +30,7 @@ function normalizeUrl(value) {
 function sanitizeFilename(value) {
   const normalized = String(value || "attachment")
     .normalize("NFKC")
-    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .split("").filter((char) => char.charCodeAt(0) > 31 && char.charCodeAt(0) !== 127).join("")
     .replace(/[\\/]+/g, "_")
     .trim();
   return (normalized || "attachment").slice(0, 240);

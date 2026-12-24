@@ -37,14 +37,14 @@ export function observabilityPrometheus(): string {
     "# HELP zephyx_http_requests_total HTTP responses by status code.",
     "# TYPE zephyx_http_requests_total counter",
   ];
-  for (const [status, metric] of httpByStatus) lines.push(`zephyx_http_requests_total{status=\"${status}\"} ${metric.count}`);
+  for (const [status, metric] of httpByStatus) lines.push(`zephyx_http_requests_total{status="${status}"} ${metric.count}`);
   lines.push("# HELP zephyx_webhook_deliveries_total Webhook delivery outcomes.", "# TYPE zephyx_webhook_deliveries_total counter");
   for (const status of ["completed", "failed", "dead_letter"]) lines.push(`zephyx_webhook_deliveries_total{status="${status}"} ${webhookDeliveryCounters.get(`total:${status}`) ?? 0}`);
   lines.push("# HELP zephyx_operation_duration_ms_total Total duration by safe operation name.", "# TYPE zephyx_operation_duration_ms_total counter");
   lines.push("# HELP zephyx_operation_total Completed operations by safe operation name.", "# TYPE zephyx_operation_total counter");
   for (const [name, metric] of operationDurations) {
-    lines.push(`zephyx_operation_total{operation=\"${name}\"} ${metric.count}`);
-    lines.push(`zephyx_operation_duration_ms_total{operation=\"${name}\"} ${metric.totalMs}`);
+    lines.push(`zephyx_operation_total{operation="${name}"} ${metric.count}`);
+    lines.push(`zephyx_operation_duration_ms_total{operation="${name}"} ${metric.totalMs}`);
   }
   return `${lines.join("\n")}\n`;
 }

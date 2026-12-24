@@ -13,7 +13,7 @@ let stopping = false;
 let timer: NodeJS.Timeout | null = null;
 const readinessMarker = "/tmp/zephyx-scheduler-ready";
 function clearReadinessMarker(): void {
-  try { unlinkSync(readinessMarker); } catch {}
+  try { unlinkSync(readinessMarker); } catch { /* Best-effort readiness marker cleanup. */ }
 }
 
 function sanitizedError(error: unknown): { message: string } {

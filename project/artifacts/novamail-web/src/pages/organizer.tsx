@@ -10,32 +10,16 @@ import { discardQueued, queuedFor, flushQueued } from "@/lib/outlook-outbox";
 import { ComposeModal } from "@/components/compose-modal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { type Folder, folderPath } from "./organizer-folders";
 
-type Folder = {id:string;name:string;parent:string;color:string};
 type Contact = {id:string;name:string;email:string;phone:string};
+
 const base="/productivity/organizer/";
+
 const empty={id:"",name:"",parent:"",color:"#8055dd",email:"",phone:""};
+
 const selectClass="min-h-11 min-w-0 max-w-full rounded-xl border bg-background px-3 text-sm";
-const indices=new WeakMap<Folder[],Map<string,Folder>>();
-function indexFolders(rows:Folder[]){
-  const saved=indices.get(rows);
-  if(saved)return saved;
-  const index=new Map(rows.map(f=>[f.id,f] as const));
-  indices.set(rows,index);
-  return index;
-}
-export function folderPath(f:Folder,rows:Folder[]) {
-  const map=indexFolders(rows);
-  const names:string[]=[];
-  const visited=new Set<string>();
-  let current:Folder|undefined=f;
-  while(current && !visited.has(current.id)){
-    visited.add(current.id);
-    names.unshift(current.name);
-    current=map.get(current.parent);
-  }
-  return names.join(" / ");
-}
+
 function useFolders(enabled:boolean) {
   const {user}=useAuth();
   return useQuery({queryKey:["organizer-folders",user?.id],enabled:!!user && enabled,retry:false,
@@ -79,12 +63,14 @@ export default function Organizer({view}:{view:"contacts"|"folders"|"outbox"}) {
     queryFn:()=>featureRequest<Contact[]>(base+"contacts")});
   const queue=useQuery({queryKey:["personal-outbox",user?.id],enabled:!!user && view==="outbox",networkMode:"always",gcTime:0,
     queryFn:()=>queuedFor(user!.id),retry:false});
-  useEffect(()=>{
-    if(view!=="outbox")return;
-    const update=()=>void queue.refetch();
+  const { refetch: refetchQueue } = queue;
+  const queueOwnerId = user?.id;
+  useEffect(() => {
+    if (view !== "outbox" || !queueOwnerId) return;
+    const update = () => void refetchQueue();
     window.addEventListener("zephyx:outbox-change",update);
     return ()=>window.removeEventListener("zephyx:outbox-change",update);
-  },[view,queue.refetch]);
+  }, [view, refetchQueue, queueOwnerId]);
   const [draft,setDraft]=useState(empty);
   const [editing,setEditing]=useState(false);
   const [address,setAddress]=useState("");

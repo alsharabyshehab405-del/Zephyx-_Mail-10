@@ -35,7 +35,7 @@ function urlProviderConfig(env: NodeJS.ProcessEnv = process.env): UrlProviderCon
 }
 
 function safeString(value: unknown, maxLength: number): string {
-  return typeof value === "string" ? value.replace(/[\u0000\r\n]/g, " ").slice(0, maxLength) : "";
+  return typeof value === "string" ? value.replaceAll("\u0000", " ").replaceAll("\r", " ").replaceAll("\n", " ").slice(0, maxLength) : "";
 }
 
 function parseFindings(value: unknown): UrlIntelligenceFinding[] {

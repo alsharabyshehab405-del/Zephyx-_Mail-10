@@ -13,7 +13,6 @@ const memoryHistory = new Map<string, RealtimeEvent[]>();
 const redisStreamKeys = new Set<string>();
 let publisher: IORedis | undefined;
 let subscriber: IORedis | undefined;
-let subscriberReady = false;
 let subscriberInit: Promise<void> | undefined;
 const locallyPublished = new Set<string>();
 const LOCAL_PUBLISH_DEDUPE_LIMIT = 10_000;
@@ -42,7 +41,7 @@ function ensurePublisher(): IORedis | undefined {
   return publisher;
 }
 async function ensureSubscriber(): Promise<void> {
-  if (subscriberReady || !redisUrl()) return;
+  if (subscriber || !redisUrl()) return;
   if (subscriberInit) return subscriberInit;
   subscriberInit = (async () => {
     const url = redisUrl();
@@ -58,9 +57,8 @@ async function ensureSubscriber(): Promise<void> {
         // A malformed cross-replica message is ignored and cannot terminate the hub.
       }
     });
-    subscriber = nextSubscriber;
     await nextSubscriber.psubscribe(`${STREAM_KEY_PREFIX}:channel:*`);
-    subscriberReady = true;
+    subscriber = nextSubscriber;
   })().catch((error) => {
     subscriberInit = undefined;
     throw error;
