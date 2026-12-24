@@ -25,7 +25,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 describe("Microsoft OAuth security", () => {
-  it("uses authorization code + S256 PKCE and read-only delegated scopes", () => {
+  it("uses authorization code + S256 PKCE and required delegated scopes", () => {
     const auth = beginAuthorization("user-a");
     const url = new URL(auth.url);
     const state = verifyAuthorization(auth.cookie, url.searchParams.get("state")!);
@@ -34,7 +34,7 @@ describe("Microsoft OAuth security", () => {
       createHash("sha256").update(state.verifier).digest("base64url"),
     );
     expect(url.searchParams.get("scope")).toContain("offline_access");
-    expect(url.searchParams.get("scope")).not.toContain("Mail.Send");
+    expect((url.searchParams.get("scope") ?? "").split(" ").sort()).toEqual(["offline_access", "https://graph.microsoft.com/User.Read", "https://graph.microsoft.com/Mail.ReadWrite", "https://graph.microsoft.com/Mail.Send"].sort());
     expect(url.searchParams.get("client_secret")).toBeNull();
     expect(auth.cookie).not.toContain(state.verifier);
   });

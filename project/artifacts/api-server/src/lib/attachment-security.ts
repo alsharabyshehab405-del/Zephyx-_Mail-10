@@ -116,7 +116,7 @@ export function inspectOfficeOpenXml(contents: Buffer): string | null {
 }
 
 export function sanitizeSecureFilename(value: string | undefined): string {
-  const normalized = (value ?? "attachment").normalize("NFKC").replace(/[\u0000-\u001f\u007f]/g, "");
+  const normalized = (value ?? "attachment").normalize("NFKC").split("").filter((char) => char.charCodeAt(0) > 31 && char.charCodeAt(0) !== 127).join("");
   const basename = path.basename(normalized.replace(/[\\/]+/g, "/"));
   const safe = basename.replace(/[^\p{L}\p{N}._ -]/gu, "_").trim().replace(/^\.+$/, "");
   return (safe || "attachment").slice(0, 240);

@@ -63,9 +63,7 @@ let sentEmailId: string;
 /** Bob's inbox-copy id (folder=inbox) — used as replyToId from Bob's perspective */
 let bobReceivedEmailId: string;
 /** Bob's reply email id */
-let replyEmailId: string;
 /** Draft id */
-let draftEmailId: string;
 
 // ── Lifecycle ─────────────────────────────────────────────────────────────────
 
@@ -290,7 +288,6 @@ describe("Email Operations", () => {
     expect(reply.status).toBe(201);
     expect(reply.body.replyToId).toBe(bobReceivedEmailId);
     expect(reply.body.threadId).toBeTruthy();
-    replyEmailId = reply.body.id as string;
   });
 
   it("creates a draft email (isDraft=true, folder=drafts)", async () => {
@@ -307,7 +304,6 @@ describe("Email Operations", () => {
     expect(res.status).toBe(201);
     expect(res.body.folder).toBe("drafts");
     expect(res.body.isDraft).toBe(true);
-    draftEmailId = res.body.id as string;
   });
 
   it("shows sent email in Sent folder", async () => {
@@ -1252,7 +1248,7 @@ describe("Gmail Phase 2 account isolation and revocation", () => {
   it("routes Gmail writes through the email accountId instead of Alice's first account", async () => {
     enableGmailTestConfiguration();
 
-    const accountA1 = await createGmailConnection(
+    await createGmailConnection(
       `phase2-write-a1-${RUN_ID}`,
       `phase2.write.a1.${RUN_ID}@gmail.test`,
       `write-access-a1-${RUN_ID}`,

@@ -1,4 +1,4 @@
-import { hasOutlookSendScope, sendFromOutlook } from "../outlook/outlook.service.js";
+import { editOutlookCopy, hasOutlookSendScope, sendFromOutlook } from "../outlook/outlook.service.js";
 import { foldersTable } from "@workspace/db";
 import { getMailer } from "../../lib/mailer.js";
 import { logger } from "../../lib/logger.js";
@@ -479,10 +479,10 @@ export async function listEmails(userId: string, query: ListEmailsQuery) {
     throw Object.assign(new Error("dateFrom must be before dateTo"), { statusCode: 400 });
   }
 
-  if (query.hasAttachments === true) {
-    conditions.push(sql`jsonb_array_length(COALESCE(${emailsTable.attachments}, '[]'::jsonb)) > 0`);
-  } else if (query.hasAttachments === false) {
-    conditions.push(sql`jsonb_array_length(COALESCE(${emailsTable.attachments}, '[]'::jsonb)) = 0`);
+  if (typeof query.hasAttachments === "boolean") {
+    const withFiles = sql`(jsonb_array_length(COALESCE(${emailsTable.attachments}, '[]'::jsonb)) > 0
+      OR COALESCE(${emailsTable.labels}, '[]'::jsonb) @> '["Attachments available in Outlook"]'::jsonb)`;
+    conditions.push(query.hasAttachments ? withFiles : sql`NOT ${withFiles}`);
   }
 
   if (query.label?.trim()) {
@@ -1093,6 +1093,11 @@ export async function trashEmail(userId: string, emailId: string) {
     return;
   }
 
+  if (emailId.startsWith("outlook-")) {
+    await editOutlookCopy(userId, email.accountId, emailId, { folder: "trash" });
+    return;
+  }
+
   // Gmail messages must be moved remotely before updating NovaMail.
   if (email.gmailMessageId) {
     await trashGmailMessage(
@@ -1144,6 +1149,9 @@ export async function markEmailRead(userId: string, emailId: string, isRead: boo
     });
   }
 
+  if (emailId.startsWith("outlook-"))
+    return formatEmail(await editOutlookCopy(userId, current.accountId, emailId, { isRead }));
+
   // Keep Gmail and NovaMail consistent in the NovaMail -> Gmail direction.
   if (current.gmailMessageId) {
     await modifyGmailMessageLabels(
@@ -1188,6 +1196,9 @@ export async function toggleEmailStar(userId: string, emailId: string, desiredIs
       statusCode: 404,
     });
   }
+
+  if (emailId.startsWith("outlook-"))
+    return formatEmail(await editOutlookCopy(userId, current.accountId, emailId, { isStarred: desiredIsStarred }));
 
   const nextIsStarred = desiredIsStarred ?? !current.isStarred;
 
@@ -1255,6 +1266,10 @@ export async function moveEmail(
       });
     }
   }
+
+  if (emailId.startsWith("outlook-") && !nextCustomFolderId &&
+      (folder === "inbox" || folder === "archive" || folder === "spam" || folder === "trash"))
+    return formatEmail(await editOutlookCopy(userId, current.accountId, emailId, { folder }));
 
   if (current.gmailMessageId) {
     if (folder === "trash") {

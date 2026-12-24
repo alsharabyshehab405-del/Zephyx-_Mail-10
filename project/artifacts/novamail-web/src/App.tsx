@@ -1,9 +1,13 @@
+import { MemoryAlerts } from "@/components/memory-center";
+import MemoryPage from "@/components/mail-memory";
+import { OutlookOutbox } from "@/components/outlook-outbox";
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import NotFound from '@/pages/not-found';
 import { Route, Switch, Router as WouterRouter } from 'wouter';
-import { AuthProvider, useAuth } from '@/hooks/use-auth';
-import { I18nProvider } from '@/hooks/use-i18n';
+import { useAuth } from '@/hooks/use-auth';
+import { AuthProvider } from "@/hooks/auth-provider";
+import { I18nProvider } from "@/hooks/i18n-provider";
 import { ThemeProvider } from '@/components/theme-provider';
 import { ProtectedRoute } from '@/components/protected-route';
 import { useRealtimeEvents } from '@/hooks/use-realtime';
@@ -11,6 +15,8 @@ import { useRealtimeEvents } from '@/hooks/use-realtime';
 // Pages
 import Login from '@/pages/login';
 import Register from '@/pages/register';
+import Organizer from "@/pages/organizer";
+import ProviderMail from "@/pages/provider-mail";
 import Inbox from '@/pages/inbox';
 import Settings from '@/pages/settings';
 import Admin from '@/pages/admin';
@@ -57,6 +63,12 @@ function Router() {
       
       <Route path="/" component={RootPage} />
       
+      <Route path="/memory"><ProtectedRoute><MemoryPage/></ProtectedRoute></Route>
+      <Route path="/contacts"><ProtectedRoute><Organizer key="contacts" view="contacts"/></ProtectedRoute></Route>
+      <Route path="/folders"><ProtectedRoute><Organizer key="folders" view="folders"/></ProtectedRoute></Route>
+      <Route path="/outbox"><ProtectedRoute><Organizer key="outbox" view="outbox"/></ProtectedRoute></Route>
+      <Route path="/outlook"><ProtectedRoute><ProviderMail key="outlook" provider="outlook" /></ProtectedRoute></Route>
+      <Route path="/gmail"><ProtectedRoute><ProviderMail key="gmail" provider="gmail" /></ProtectedRoute></Route>
       <Route path="/folder/:folder">
         <ProtectedRoute>
           <Inbox />
@@ -134,6 +146,7 @@ function App() {
             <RealtimeBridge />
             <TooltipProvider>
               <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}>
+                <OutlookOutbox /><MemoryAlerts />
                 <Router />
               </WouterRouter>
               <Toaster />

@@ -24,7 +24,6 @@ import {
   TimerReset,
   X,
 } from "lucide-react";
-import { BrandMark } from "@/components/brand-mark";
 import { Sidebar } from "@/components/sidebar";
 import { ProductivityContextControls } from "@/components/productivity-context-controls";
 import { Button } from "@/components/ui/button";
@@ -117,6 +116,7 @@ export default function Workspace() {
   const [folderFilter, setFolderFilter] = useState("");
   const [followUpEmailId, setFollowUpEmailId] = useState<string | null>(null);
   const [followUpAt, setFollowUpAt] = useState("");
+  const [followUpMin, setFollowUpMin] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
   const [insightFor, setInsightFor] = useState<string | null>(null);
   const [insight, setInsight] = useState<ProductivityInsight | null>(null);
@@ -212,15 +212,13 @@ export default function Workspace() {
     onError: () => setActionError(t("workspace.preferencesSaveFailed")),
   });
   const savePreferences = preferencesMutation.mutate;
-  const preferencesSaving = preferencesMutation.isPending;
 
   const dateFormatter = useMemo(
     () => new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }),
     [locale],
   );
 
-  useEffect(() => {
-    if (!preferencesQuery.data || preferencesHydrated) return;
+  if (preferencesQuery.data && !preferencesHydrated) {
     setDensity(preferencesQuery.data.inboxDensity);
     setInboxLayout(preferencesQuery.data.inboxLayout);
     setFocusMode(preferencesQuery.data.focusMode ?? "focus");
@@ -241,7 +239,7 @@ export default function Workspace() {
         !preferencesQuery.data.visibleSections.length,
     );
     setPreferencesHydrated(true);
-  }, [preferencesHydrated, preferencesQuery.data]);
+  }
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -411,7 +409,12 @@ export default function Workspace() {
     if (!followUpAt) return;
     setActionError(null);
     try {
-      await createFollowUp({ emailId, remindAt: new Date(followUpAt).toISOString() });
+      const remindAt = new Date(followUpAt);
+      if (!Number.isFinite(remindAt.getTime()) || remindAt.getTime() <= Date.now()) {
+        setActionError(t("workspace.actionFailed"));
+        return;
+      }
+      await createFollowUp({ emailId, remindAt: remindAt.toISOString() });
       setFollowUpEmailId(null);
       setFollowUpAt("");
       await refetch();
@@ -862,12 +865,17 @@ export default function Workspace() {
                         <div className="ms-auto flex flex-wrap gap-1.5">
                           <Button size="sm" variant="ghost" onClick={() => void loadInsights(email.id)} disabled={insightLoading && insightFor === email.id}><Sparkles className="me-1 h-3.5 w-3.5" />{t("workspace.aiAction")}</Button>
                           <Button size="sm" variant="ghost" onClick={() => void convertToTask(email.id, email.subject, email.bodyText)} disabled={taskLoadingId === email.id}>{taskLoadingId === email.id ? <Loader2 className="me-1 h-3.5 w-3.5 animate-spin" /> : <ListTodo className="me-1 h-3.5 w-3.5" />}{t("workspace.createTask")}</Button>
-                          <Button size="sm" variant="outline" onClick={() => setFollowUpEmailId(followUpEmailId === email.id ? null : email.id)}><TimerReset className="me-1 h-3.5 w-3.5" />{t("workspace.followUp")}</Button>
+                          <Button size="sm" variant="outline" onClick={() => {
+                            if (followUpEmailId === email.id) { setFollowUpEmailId(null); return; }
+                            const nextMinute = new Date(Date.now() + 60_000);
+                            setFollowUpMin(new Date(nextMinute.getTime() - nextMinute.getTimezoneOffset() * 60_000).toISOString().slice(0, 16));
+                            setFollowUpEmailId(email.id);
+                          }}><TimerReset className="me-1 h-3.5 w-3.5" />{t("workspace.followUp")}</Button>
                         </div>
                       </div>
                       {followUpEmailId === email.id ? (
                         <div className="mt-3 flex flex-col gap-2 rounded-xl bg-muted/50 p-3 sm:flex-row sm:items-end">
-                          <label className="flex-1 text-xs font-semibold">{t("workspace.remindAt")}<Input type="datetime-local" value={followUpAt} min={new Date(Date.now() + 60_000).toISOString().slice(0, 16)} onChange={(event) => setFollowUpAt(event.target.value)} className="mt-1" /></label>
+                          <label className="flex-1 text-xs font-semibold">{t("workspace.remindAt")}<Input type="datetime-local" value={followUpAt} min={followUpMin} onChange={(event) => setFollowUpAt(event.target.value)} className="mt-1" /></label>
                           <Button size="sm" onClick={() => void saveFollowUp(email.id)} disabled={!followUpAt}>{t("workspace.saveReminder")}</Button>
                         </div>
                       ) : null}

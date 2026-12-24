@@ -60,7 +60,7 @@ export function createRedisConnection(config = loadQueueConfig()): IORedis {
 export function safeRedisStatus(error?: unknown): { status: "ok" | "unavailable" } {
   return error ? { status: "unavailable" } : { status: "ok" };
 }
-export function defaultJobOptions(config = loadQueueConfig()): JobsOptions {
+export function defaultJobOptions(_config = loadQueueConfig()): JobsOptions {
   return {
     // PostgreSQL owns retries; BullMQ is only a wake-up transport.
     attempts: 1,

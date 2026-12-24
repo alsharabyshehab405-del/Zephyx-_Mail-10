@@ -1,6 +1,6 @@
-import { and, eq, inArray, lte, or, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, emailDispatchOutboxTable, emailsTable, type EmailDispatchOutbox } from "@workspace/db";
-import { createQueue, loadQueueConfig, queueJobId, queueMaxAttempts, QUEUE_NAMES, type QueueName, type QueueRuntimeConfig } from "./queue-config.js";
+import { createQueue, loadQueueConfig, queueJobId, queueMaxAttempts, QUEUE_NAMES, type QueueRuntimeConfig } from "./queue-config.js";
 import { logger } from "./logger.js";
 
 export type DbExecutor = Pick<typeof db, "insert" | "select" | "update" | "execute">;

@@ -1,3 +1,5 @@
+import { itemKey } from "./outlook-edit.js";
+import { sendLargeOutlook } from "./outlook-large-send.js";
 import { buildOutboundMime } from "../../lib/outbound-mime.js";
 import { fetchWithTimeout } from "../../lib/http-timeout.js";
 import type { OutboundMessage } from "../../lib/mailer.js";
@@ -7,6 +9,7 @@ import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
 import {
   db,
   gmailConnectionsTable as accounts,
+  foldersTable,
   emailsTable,
   type GmailConnection,
 } from "@workspace/db";
@@ -16,6 +19,7 @@ import {
   oauthError,
   outlookConfig,
   SCOPES,
+  ORGANIZER_SCOPES,
   seal,
   tokenRequest,
   unseal,
@@ -41,11 +45,12 @@ export async function outlookStatus(userId: string) {
     .where(owned(userId));
   return { configured: isOutlookConfigured(), accounts: rows };
 }
-export async function completeOutlookConnection(userId: string, code: string, verifier: string) {
+export async function completeOutlookConnection(userId: string, code: string, verifier: string, organizer = false) {
   const tokens = await tokenRequest({
     grant_type: "authorization_code",
     code,
     code_verifier: verifier,
+    ...(organizer && { scope: ORGANIZER_SCOPES }),
     redirect_uri: outlookConfig().redirectUri,
   });
   const profile = await graphRequest<{
@@ -116,6 +121,46 @@ async function freshToken(tx: Tx, account: GmailConnection, force = false) {
     .where(owned(account.userId, account.id));
   return tokens.access_token;
 }
+export async function mailboxToken(userId: string, accountId: string) {
+  if (!accountId) throw oauthError("Select an Outlook account", 400);
+  return db.transaction(async tx => {
+    const [account] = await tx.select().from(accounts).where(owned(userId, accountId)).for("update");
+    if (!account || account.syncStatus !== "connected") throw oauthError("Reconnect Outlook", 409);
+    return freshToken(tx, account);
+  });
+}
+
+export async function moveOutlookToFolder(userId: string, accountId: string, messageId: string, folderId: string) {
+  const token = await mailboxToken(userId, accountId);
+  const folder = await graphRequest<{ displayName: string; id: string }>("me/mailFolders/" + itemKey(folderId) + "?$select=id,displayName", token);
+  const localFolderId = "outlook-folder-" + createHash("sha256").update(JSON.stringify([userId,accountId,folder.id])).digest("hex");
+  await db.transaction(async tx => {
+    await tx.select({ id: accounts.id }).from(accounts).where(owned(userId, accountId)).for("update");
+    const where = and(eq(emailsTable.userId,userId),eq(emailsTable.accountId,accountId),eq(emailsTable.outlookMessageId,messageId));
+    const [copy] = await tx.select({ id: emailsTable.id }).from(emailsTable).where(where).for("update");
+    const path = "me/messages/" + itemKey(messageId);
+    const current = await graphRequest<{ parentFolderId: string }>(path + "?$select=parentFolderId", token);
+    const moved = current.parentFolderId === folder.id ? { id: messageId } :
+      await graphRequest<{ id: string }>(path + "/move", token, { method:"POST",body:{ destinationId:folder.id } });
+    if (copy) {
+      await tx.insert(foldersTable).values({id:localFolderId,userId,name:folder.displayName.slice(0,100)}).onConflictDoNothing();
+      await tx.update(emailsTable).set({folder:"archive",customFolderId:localFolderId,outlookMessageId:moved.id}).where(where);
+    }
+  });
+}
+
+export async function outlookMessageAccess(userId: string, emailId: string) {
+  return db.transaction(async tx => {
+    const [copy] = await tx.select({
+      accountId: emailsTable.accountId, messageId: emailsTable.outlookMessageId,
+    }).from(emailsTable).where(and(eq(emailsTable.userId, userId), eq(emailsTable.id, emailId)));
+    if (!copy?.messageId || !copy.accountId) throw oauthError("Outlook message unavailable", 404);
+    const [account] = await tx.select().from(accounts).where(owned(userId, copy.accountId)).for("update");
+    if (!account || account.syncStatus !== "connected") throw oauthError("Reconnect Outlook", 409);
+    return { token: await freshToken(tx, account), messageId: copy.messageId };
+  });
+}
+
 export async function sendFromOutlook(userId: string, accountId: string, message: OutboundMessage, signal?: AbortSignal) {
   if (!accountId) throw oauthError("Select an Outlook account", 400);
   async function credentials(force = false) {
@@ -132,8 +177,12 @@ export async function sendFromOutlook(userId: string, accountId: string, message
   }
 
   const { from, token } = await credentials();
+  if (message.attachments?.some(file => file.content.length >= 3 * 1024 * 1024)) {
+    return sendLargeOutlook(from, token, message, signal);
+  }
   const raw = (await buildOutboundMime(from, message)).toString("base64");
   if (Buffer.byteLength(raw) >= 4 * 1024 * 1024) {
+    if (message.attachments?.length) return sendLargeOutlook(from, token, message, signal);
     throw oauthError("This message exceeds the Outlook direct-send size limit. Reduce the attachments.", 413);
   }
   async function submit(accessToken: string) {
@@ -155,6 +204,59 @@ export async function sendFromOutlook(userId: string, accountId: string, message
     throw Object.assign(new Error("Outlook delivery could not be confirmed"), { code: "DELIVERY_UNKNOWN" });
   }
   throw oauthError(response.status === 403 ? "Reconnect Outlook and allow Mail.Send" : `Outlook rejected the send request (HTTP ${response.status})`, response.status);
+}
+
+// Serialize provider edits with the delta worker by locking the same account.
+export async function editOutlookCopy(
+  userId: string, accountId: string | null, emailId: string,
+  edit: { isRead: boolean } | { isStarred: boolean | undefined } |
+    { folder: "inbox" | "archive" | "spam" | "trash" },
+) {
+  if (!accountId) throw oauthError("Outlook account missing", 409);
+  const result = await db.transaction(async tx => {
+    const [account] = await tx.select().from(accounts).where(owned(userId, accountId)).for("update");
+    if (!account || account.syncStatus !== "connected") throw oauthError("Reconnect Outlook", 409);
+    if (!(account.scope ?? "").split(/\s+/).some(s => s.split("/").pop()?.toLowerCase() === "mail.readwrite"))
+      throw oauthError("Reconnect Outlook and allow Mail.ReadWrite", 403);
+    const where = and(eq(emailsTable.userId, userId), eq(emailsTable.accountId, accountId), eq(emailsTable.id, emailId));
+    const [copy] = await tx.select().from(emailsTable).where(where).for("update");
+    if (!copy?.outlookMessageId) throw oauthError("Wait for Outlook inbox sync and retry", 409);
+    const token = await freshToken(tx, account);
+    const path = "me/messages/" + encodeURIComponent(copy.outlookMessageId);
+    if ("folder" in edit) {
+      const destinations = { inbox: "inbox", trash: "deleteditems", archive: "archive", spam: "junkemail" };
+      if (copy.folder !== edit.folder) {
+        let moved: { id: string };
+        try {
+          moved = await graphRequest<{ id: string }>(path + "/move", token, {
+            method: "POST", body: { destinationId: destinations[edit.folder] },
+          });
+          if (!moved?.id) throw oauthError("Missing Outlook message ID", 502);
+        } catch (error) {
+          // Commit any rotated credentials, but do not change the local message.
+          return { ok: false as const, error };
+        }
+        const [saved] = await tx.update(emailsTable).set({
+          folder: edit.folder, customFolderId: null, outlookMessageId: moved.id,
+        }).where(where).returning();
+        return { ok: true as const, copy: saved! };
+      }
+      return { ok: true as const, copy };
+    }
+    const state = "isRead" in edit ? { isRead: edit.isRead } : { isStarred: edit.isStarred ?? !copy.isStarred };
+    const body = "isRead" in edit ? { isRead: edit.isRead } :
+      { flag: { flagStatus: state.isStarred ? "flagged" : "notFlagged" } };
+    try {
+      await graphRequest(path, token, { method: "PATCH", body });
+    } catch (error) {
+      // A provider failure must not roll back a successful token rotation.
+      return { ok: false as const, error };
+    }
+    const [saved] = await tx.update(emailsTable).set(state).where(where).returning();
+    return { ok: true as const, copy: saved! };
+  });
+  if (!result.ok) throw result.error;
+  return result.copy;
 }
 
 export function hasOutlookSendScope(scope: string | null) {
@@ -202,6 +304,7 @@ export function importedMessage(userId: string, accountId: string, message: Outl
       .digest("hex")}`,
     userId,
     accountId,
+    outlookMessageId: message.id,
     subject: (message.subject ?? "(No subject)").slice(0, 998),
     fromEmail: (message.from?.emailAddress?.address ?? "unknown@unknown.invalid").slice(0, 255),
     fromName: message.from?.emailAddress?.name?.slice(0, 255) ?? null,
@@ -224,7 +327,8 @@ export function importedMessage(userId: string, accountId: string, message: Outl
     createdAt: Number.isNaN(received.getTime()) ? new Date() : received,
   };
 }
-const POLL_MS = 5 * 60_000;
+const POLL_MS = 5_000;
+const SYNC_RETRY_MS = 5 * 60_000;
 
 type DeltaPage = {
   value: (OutlookMessage & { "@removed"?: unknown })[];
@@ -283,12 +387,19 @@ async function syncPage(manual?: { userId: string; accountId: string }) {
       let imported = 0;
       for (const message of page.value) {
         if (message["@removed"]) continue;
-        // Imported copies remain local: subsequent sync never overwrites local edits or calls Gmail.
+        const values = importedMessage(userId, accountId, message);
         const inserted = await tx
           .insert(emailsTable)
-          .values(importedMessage(userId, accountId, message))
+          .values(values)
           .onConflictDoNothing({ target: emailsTable.id })
           .returning();
+        if (!inserted.length) {
+          await tx.update(emailsTable).set({
+            outlookMessageId: message.id,
+            ...(typeof message.isRead === "boolean" && { isRead: message.isRead }),
+            ...(message.flag?.flagStatus && { isStarred: message.flag.flagStatus === "flagged" }),
+          }).where(and(eq(emailsTable.id, values.id), eq(emailsTable.userId, userId), eq(emailsTable.accountId, accountId)));
+        }
         if (inserted[0] && account.lastSyncedAt && inserted[0].createdAt >= account.lastSyncedAt) fresh.push(inserted[0]);
         imported += inserted.length;
       }
@@ -305,7 +416,7 @@ async function syncPage(manual?: { userId: string; accountId: string }) {
     } catch (error) {
       const failure = error as { graphStatus?: number; retryMs?: number; statusCode?: number };
       await tx.update(accounts).set({
-        outlookSyncDueAt: new Date(Date.now() + Math.max(POLL_MS, failure.retryMs ?? 0)),
+        outlookSyncDueAt: new Date(Date.now() + Math.max(SYNC_RETRY_MS, failure.retryMs ?? 0)),
         ...(failure.graphStatus === 410 ? { outlookSyncCursor: null, lastSyncedAt: null } : {}),
         ...(failure.statusCode === 401 ? { syncStatus: "revoked" } : {}),
         updatedAt: new Date(),

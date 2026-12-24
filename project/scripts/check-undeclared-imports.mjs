@@ -5,7 +5,7 @@
 // Zero dependencies; read-only. Usage: node scripts/check-undeclared-imports.mjs [package-dir ...]
 // e.g. `node scripts/check-undeclared-imports.mjs artifacts/api-server` limits the check to that package. Exit 1 if anything is undeclared.
 import { builtinModules } from "node:module";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 

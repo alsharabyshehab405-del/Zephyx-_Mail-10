@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Request } from "@playwright/test";
 
 const locales = [
   "en",
@@ -189,10 +189,17 @@ test.describe("Authenticated functional product flows", () => {
     await page.getByText(fixtureSubject, { exact: true }).first().click();
     await expect(page.getByRole("heading", { name: fixtureSubject, exact: true })).toBeVisible();
 
-    const payloads: Record<string, any[]> = { reply: [], replyAll: [], forward: [] };
-    const capture = (bucket: string) => (request: any) => {
+    type CapturedMail = {
+      subject: string;
+      bodyText: string;
+      replyToId?: string;
+      cc: Array<{ email: string }>;
+      attachments?: Array<{ filename: string }>;
+    };
+    const payloads: Record<"reply" | "replyAll" | "forward", CapturedMail[]> = { reply: [], replyAll: [], forward: [] };
+    const capture = (bucket: keyof typeof payloads) => (request: Request) => {
       if (request.method() === "POST" && new URL(request.url()).pathname === "/api/emails")
-        payloads[bucket].push(request.postDataJSON());
+        payloads[bucket].push(request.postDataJSON() as CapturedMail);
     };
 
     const replyCapture = capture("reply");

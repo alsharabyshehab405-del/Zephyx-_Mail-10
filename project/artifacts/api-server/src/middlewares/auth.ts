@@ -52,6 +52,11 @@ export async function requireAuth(
 ): Promise<void> {
   try {
     (req as AuthenticatedRequest).user = await authenticateRequest(req);
+    const expectedOwner = req.get("X-Zephyx-Outbox-Owner");
+    if (expectedOwner && expectedOwner !== (req as AuthenticatedRequest).user.sub) {
+      res.status(403).json({ error: "Outbox owner changed" });
+      return;
+    }
     next();
   } catch (err: unknown) {
     const e = err as Error & { statusCode?: number };

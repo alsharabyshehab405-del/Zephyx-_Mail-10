@@ -1,16 +1,17 @@
 import { MuteConversation } from "@/components/mail-alert-options";
 import { featureRequest } from "@/lib/feature-api";
 import { useMailboxSelection } from "@/hooks/use-mailbox-selection";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import React from "react";
 import { useLocation, useParams } from "wouter";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
-import { Menu, Plus, UserRound } from "lucide-react";
+import { CalendarDays, Folder, Users, Menu, Mail, MailOpen, Paperclip, SquarePen, UserRound } from "lucide-react";
 import { Sidebar } from "@/components/sidebar";
 import { EmailList } from "@/components/email-list";
 import { EmailDetail } from "@/components/email-detail";
 import { ComposeModal, type ComposeAttachment } from "@/components/compose-modal";
 import {
+  useListFolders,
   useListEmails,
   getEmail,
   getGetEmailQueryKey,
@@ -149,30 +150,35 @@ function subscribeToLayout(listener: () => void) {
 }
 const isCompactMailbox = () => window.matchMedia(mailboxMedia).matches;
 
-export default function Inbox() {
+type ScopedMailbox = { accountId: string; folder: string; provider: "gmail" | "outlook"; tab: string };
+export default function Inbox({ mailbox }: { mailbox?: ScopedMailbox } = {}) {
+  const isScopedMailbox = Boolean(mailbox);
   const compact = React.useSyncExternalStore(subscribeToLayout, isCompactMailbox, () => false);
   const params = useParams();
   const [, setLocation] = useLocation();
-  const folder = params.folder || "inbox";
+  const folder = mailbox?.folder || params.folder || "inbox";
   const { user } = useAuth();
   const { t, locale } = useI18n();
   const queryClient = useQueryClient();
   const moveEmailMutation = useMoveEmail();
-  const folderLabel = useFolderLabel(folder);
+  const originalLabel = useFolderLabel(folder);
+  const custom = useListFolders();
+  const folderLabel = custom.data?.find(row=>row.id===folder)?.name ?? originalLabel;
 
   const [selectedEmailId, setSelectedEmailId] = useState<string | null>(() => {
-    if (typeof window === "undefined") return null;
+    if (mailbox || typeof window === "undefined") return null;
     return new URLSearchParams(window.location.search).get("email");
   });
 
-  const [accountId, setAccountId] = useMailboxSelection();
-  const [pushLink] = useState(() => new URLSearchParams(window.location.search));
+  const [savedAccountId, setAccountId] = useMailboxSelection();
+  const accountId = mailbox?.accountId ?? savedAccountId;
+  const [pushLink] = useState(() => new URLSearchParams(mailbox ? "" : window.location.search));
   const targetMailbox = pushLink.get("owner") === user?.id ? pushLink.get("mailbox") : null;
   const [actionError, setActionError] = useState(false);
   const [working, setWorking] = useState(false);
   useEffect(() => {
     if (targetMailbox) setAccountId(targetMailbox);
-  }, [targetMailbox]);
+  }, [targetMailbox, setAccountId]);
   const listPane = useRef<HTMLElement>(null);
   const returnPosition = useRef<{ folder: string; account: string; top: number; row: HTMLElement | null } | null>(null);
   React.useLayoutEffect(() => {
@@ -187,7 +193,8 @@ export default function Inbox() {
     }
   }, [selectedEmailId, folder, accountId]);
 
-  const openSelectedEmail = (id: string) => {
+  const openSelectedEmail = React.useCallback((id: string) => {
+    if (isScopedMailbox) { setSelectedEmailId(id); return; }
     if (compact && !selectedEmailId) {
       const viewport = listPane.current?.querySelector("[data-radix-scroll-area-viewport]");
       if (viewport) returnPosition.current = {
@@ -224,9 +231,10 @@ export default function Inbox() {
     }
 
     setSelectedEmailId(id);
-  };
+  }, [isScopedMailbox, compact, selectedEmailId, folder, accountId]);
 
-  const closeSelectedEmail = () => {
+  const closeSelectedEmail = React.useCallback(() => {
+    if (isScopedMailbox) { setSelectedEmailId(null); return; }
     if (window.history.state?.__zephyxEmailDetail) {
       window.history.back();
       return;
@@ -246,9 +254,10 @@ export default function Inbox() {
     );
 
     setSelectedEmailId(null);
-  };
+  }, [isScopedMailbox]);
 
   useEffect(() => {
+    if (isScopedMailbox) return;
     const handleBrowserBack = () => {
       const emailId = new URLSearchParams(window.location.search).get("email");
       setSelectedEmailId(emailId);
@@ -259,7 +268,7 @@ export default function Inbox() {
     return () => {
       window.removeEventListener("popstate", handleBrowserBack);
     };
-  }, []);
+  }, [isScopedMailbox]);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [dateFrom, setDateFrom] = useState("");
@@ -293,34 +302,33 @@ export default function Inbox() {
   const isCustomFolder = !standardFolders.includes(folder);
 
   const queryParams = {
-    folder: isCustomFolder ? undefined : (folder as any),
+    folder: isCustomFolder ? undefined : (folder as NonNullable<Parameters<typeof useListEmails>[0]>["folder"]),
 
     folderId: isCustomFolder ? folder : undefined,
 
     search: searchQuery || undefined,
     dateFrom: dateFrom ? new Date(`${dateFrom}T00:00:00`).toISOString() : undefined,
     dateTo: dateTo ? new Date(`${dateTo}T23:59:59.999`).toISOString() : undefined,
-    hasAttachments,
-    unreadOnly: unreadOnly || undefined,
+    hasAttachments: mailbox?.tab === "files" ? (mailbox.provider === "gmail" ? true : undefined) : hasAttachments,
+    unreadOnly: mailbox?.tab === "unread" || unreadOnly || undefined,
     sizeMin: sizeMin ? Number(sizeMin) : undefined,
     sizeMax: sizeMax ? Number(sizeMax) : undefined,
-    label: labelFilter || undefined,
+    label: mailbox?.tab === "files" && mailbox.provider === "outlook" ? "Attachments available in Outlook" : labelFilter || undefined,
     category,
     accountId: accountId === "all" ? undefined : accountId,
   } as Parameters<typeof useListEmails>[0] & { accountId?: string };
 
-  const { data: emailsData, isLoading: emailsLoading } = useListEmails(queryParams, {
-    query: { queryKey: getListEmailsQueryKey(queryParams), refetchInterval: 30_000 },
+  const { data: emailsData, isLoading: emailsLoading, isError: listFailed, refetch: retryList } = useListEmails(queryParams, {
+    query: { queryKey: getListEmailsQueryKey(queryParams), refetchInterval: 5_000 },
   });
 
-  const previousAccountId = useRef(accountId);
-  useEffect(() => {
-    if (previousAccountId.current === accountId) return;
-    previousAccountId.current = accountId;
+  const [selectionScope, setSelectionScope] = useState({ accountId, owner: user?.id });
+  if (selectionScope.accountId !== accountId || selectionScope.owner !== user?.id) {
+    setSelectionScope({ accountId, owner: user?.id });
     if (targetMailbox !== accountId || selectedEmailId !== pushLink.get("email")) setSelectedEmailId(null);
-  }, [accountId]);
+  }
 
-  const { data: selectedEmailData } = useQuery({
+  const { data: selectedEmailData, isError: readerError, refetch: retryReader } = useQuery({
     queryKey: selectedEmailId ? getGetEmailQueryKey(selectedEmailId) : ["email", "not-selected"],
 
     queryFn: () => getEmail(selectedEmailId!),
@@ -331,6 +339,7 @@ export default function Inbox() {
   // NOVAMAIL_GMAIL_AUTO_SYNC_START
   useEffect(() => {
     let cancelled = false;
+    if (mailbox?.provider === "outlook") return;
     let syncRunning = false;
 
     const runAutomaticGmailSync = async () => {
@@ -395,7 +404,7 @@ export default function Inbox() {
 
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [accountId, queryClient]);
+  }, [accountId, queryClient, mailbox?.provider]);
   // NOVAMAIL_GMAIL_AUTO_SYNC_END
 
   const handleCompose = () => {
@@ -445,7 +454,7 @@ export default function Inbox() {
       await queryClient.invalidateQueries();
       closeSelectedEmail();
     })().catch(() => setActionError(true)).finally(() => setWorking(false));
-  }, [user, selectedEmailData, targetMailbox, accountId, pushLink]);
+  }, [user, selectedEmailData, targetMailbox, accountId, pushLink, queryClient, closeSelectedEmail]);
 
   const handleReplyAll = (email: Email) => {
     const primaryRecipients = removeDuplicateRecipients(
@@ -494,9 +503,9 @@ export default function Inbox() {
     setIsComposeOpen(true);
   };
 
-  const emails = emailsData?.emails || [];
+  const emails = React.useMemo(() => emailsData?.emails || [], [emailsData?.emails]);
 
-  const handleEmailSelect = (id: string) => {
+  const handleEmailSelect = React.useCallback((id: string) => {
     if (folder === "drafts") {
       const draft = emails.find((email) => email.id === id);
 
@@ -534,7 +543,7 @@ export default function Inbox() {
     }
 
     openSelectedEmail(id);
-  };
+  }, [folder, emails, closeSelectedEmail, openSelectedEmail]);
 
   React.useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
@@ -583,13 +592,16 @@ export default function Inbox() {
 
     window.addEventListener("keydown", handleShortcut);
     return () => window.removeEventListener("keydown", handleShortcut);
-  }, [emails, selectedEmailData, selectedEmailId, isComposeOpen, moveEmailMutation, queryClient]);
+  }, [emails, selectedEmailData, selectedEmailId, isComposeOpen, moveEmailMutation, queryClient, closeSelectedEmail, handleEmailSelect]);
 
   const contextControls = (
     <ProductivityContextControls accountId={accountId} focusMode={focusMode} onAccountChange={setAccountId} onFocusModeChange={setFocusMode} />
   );
   const messageList = (
     <EmailList
+      splitInbox={!mailbox && folder==="inbox"}
+      composeAction={(!!mailbox || compact) && <Button type="button" size="icon" className={cn("size-11 shrink-0 rounded-xl text-white", !mailbox ? "bg-primary hover:bg-primary/90" : mailbox.provider === "outlook" ? "bg-blue-600 hover:bg-blue-700" : "bg-rose-600 hover:bg-rose-700")}
+        onClick={handleCompose} aria-label={t("inbox.compose")} title={t("inbox.compose")}><SquarePen /></Button>}
       compact={compact}
               emails={emails}
               selectedEmailId={selectedEmailId}
@@ -617,8 +629,11 @@ export default function Inbox() {
               currentFolder={folder}
             />
   );
-  const reader = (
+  const detail = (
     <EmailDetail
+              key={selectedEmailId}
+              providerView
+              zephyx={!mailbox}
               email={selectedEmailData || null}
               onReply={handleReply}
               onReplyAll={handleReplyAll}
@@ -628,8 +643,28 @@ export default function Inbox() {
             />
   );
 
+  const reader = selectedEmailId && !selectedEmailData
+            ? <div className="grid h-full place-items-center" role="status">{readerError
+              ? <Button variant="outline" onClick={() => void retryReader()}>{t("common.retry")}</Button>
+              : t("common.loading")}</div>
+            : detail;
+  const scopedList = listFailed ? <button className="m-auto rounded-xl border p-3" onClick={() => void retryList()}>
+    {t("common.retry")}
+  </button> : messageList;
   return (
-    <div className="novamail-global-shell h-screen w-full flex flex-col overflow-hidden bg-background" data-compact-mailbox={compact || undefined}>
+    <div data-provider={mailbox ? undefined : "zephyx"} dir={compact ? (isRtlLocale(locale) ? "rtl" : "ltr") : undefined} className={mailbox ? "relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background" : "novamail-global-shell h-screen w-full flex flex-col overflow-hidden bg-background"} data-compact-mailbox={compact || undefined}>
+      {mailbox ? <div className="flex min-h-0 min-w-0 flex-1">
+        <section ref={listPane} className={cn("relative flex min-h-0 min-w-0 flex-col", compact ? "flex-1" : "w-[42%] border-e", compact && selectedEmailId && "hidden")}>
+          {scopedList}
+        </section>
+        {(!compact || selectedEmailId) && <section data-reading={compact && selectedEmailId ? "true" : undefined} className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {compact && <div className="flex shrink-0 items-center justify-between border-b px-2">
+            <Button variant="ghost" className="h-11 gap-2" onClick={closeSelectedEmail}>{isRtlLocale(locale) ? "→" : "←"} {t("inbox.backToList")}</Button>
+            <span dir="ltr" className="px-2 text-sm font-semibold text-muted-foreground">{mailbox.provider === "outlook" ? "Outlook" : "Gmail"}</span>
+          </div>}
+          <div className="min-h-0 flex-1">{reader}</div>
+        </section>}
+      </div> : <>
       {selectedEmailData?.id === pushLink.get("email") && selectedEmailData && pushLink.has("pushAction") && (
         <div className="flex flex-wrap items-center gap-3 border-b p-2" aria-busy={working}>
           <button onClick={() => handleReply(selectedEmailData)}>{t("pushSettings.reply")}</button>
@@ -676,7 +711,21 @@ export default function Inbox() {
                 <PopoverContent className="mailbox-popover" collisionPadding={8} aria-label={t("workspace.accountSwitcher")}>{contextControls}</PopoverContent>
               </Popover>
             </header>
-            {messageList}
+            {scopedList}
+            <nav className="grid shrink-0 grid-cols-6 border-t bg-card pt-1 [padding-bottom:max(4px,env(safe-area-inset-bottom))]" aria-label={t("provider.mail")}>
+              {([
+                [Mail, "provider.mail", !unreadOnly && hasAttachments === undefined, () => { setUnreadOnly(false); setHasAttachments(undefined); }],
+                [MailOpen, "inbox.unread", unreadOnly, () => setUnreadOnly(v => !v)],
+                [Paperclip, "email.attachments", hasAttachments === true, () => setHasAttachments(v => v ? undefined : true)],
+                [Folder, "inbox.folders", false, () => setLocation("/folders")],
+                [CalendarDays, "navigation.calendar", false, () => setLocation("/calendar")],
+                [Users, "provider.contacts", false, () => setLocation("/contacts")],
+              ] as const).map(([Icon, label, active, toggle]) =>
+                <button key={label} type="button" aria-pressed={active} onClick={toggle}
+                  className={cn("flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-0.5 text-[11px] [overflow-wrap:anywhere]", active ? "bg-primary/10 font-semibold text-primary" : "text-muted-foreground")}>
+                  <Icon className="size-5"/>{t(label)}
+                </button>)}
+            </nav>
           </section>
           {selectedEmailId && (
             <section className="absolute inset-0 flex min-w-0 flex-col bg-background">
@@ -688,9 +737,6 @@ export default function Inbox() {
               <div className="min-h-0 flex-1">{reader}</div>
             </section>
           )}
-          {!mobileSidebarOpen && !isComposeOpen && (
-            <Button onClick={handleCompose} aria-label={t("inbox.compose")} className="mailbox-compose-fab"><Plus /></Button>
-          )}
         </main>
       ) : (
         <div className="min-h-0 flex-1 flex overflow-hidden">
@@ -701,13 +747,14 @@ export default function Inbox() {
             <ResizableHandle />
             <ResizablePanel defaultSize={35} minSize={30} maxSize={45} className="flex min-h-0 flex-col">
               <div className="border-b border-border/60 p-3">{contextControls}</div>
-              {messageList}
+              {scopedList}
             </ResizablePanel>
             <ResizableHandle />
             <ResizablePanel defaultSize={45}>{reader}</ResizablePanel>
           </ResizablePanelGroup>
         </div>
       )}
+      </>}
       <ComposeModal
         open={isComposeOpen}
         onOpenChange={setIsComposeOpen}

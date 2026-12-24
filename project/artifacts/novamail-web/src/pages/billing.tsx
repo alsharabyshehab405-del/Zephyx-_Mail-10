@@ -43,7 +43,7 @@ export default function Billing() {
       const session = await featureRequest<{url:string}>("/payments/checkout", {
         method:"POST", body:JSON.stringify({invoiceId:id})
       });
-      window.location.href = session.url;
+      window.location.assign(session.url);
     } catch {
       setError(tr("تعذّر فتح صفحة الدفع. حدّث الفاتورة وحاول مجددًا.","Could not open Checkout. Refresh and retry."));
       setBusy(false);

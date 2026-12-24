@@ -43,6 +43,8 @@ export type EmailMinAggregateOutputType = {
   category: $Enums.EmailCategory | null
   aiSummary: string | null
   snoozedUntil: Date | null
+  outlookMessageId: string | null
+  gmailSenderAccountId: string | null
   gmailMessageId: string | null
   gmailThreadId: string | null
   gmailHistoryId: string | null
@@ -69,6 +71,8 @@ export type EmailMaxAggregateOutputType = {
   category: $Enums.EmailCategory | null
   aiSummary: string | null
   snoozedUntil: Date | null
+  outlookMessageId: string | null
+  gmailSenderAccountId: string | null
   gmailMessageId: string | null
   gmailThreadId: string | null
   gmailHistoryId: string | null
@@ -100,6 +104,8 @@ export type EmailCountAggregateOutputType = {
   category: number
   aiSummary: number
   snoozedUntil: number
+  outlookMessageId: number
+  gmailSenderAccountId: number
   gmailMessageId: number
   gmailThreadId: number
   gmailHistoryId: number
@@ -128,6 +134,8 @@ export type EmailMinAggregateInputType = {
   category?: true
   aiSummary?: true
   snoozedUntil?: true
+  outlookMessageId?: true
+  gmailSenderAccountId?: true
   gmailMessageId?: true
   gmailThreadId?: true
   gmailHistoryId?: true
@@ -154,6 +162,8 @@ export type EmailMaxAggregateInputType = {
   category?: true
   aiSummary?: true
   snoozedUntil?: true
+  outlookMessageId?: true
+  gmailSenderAccountId?: true
   gmailMessageId?: true
   gmailThreadId?: true
   gmailHistoryId?: true
@@ -185,6 +195,8 @@ export type EmailCountAggregateInputType = {
   category?: true
   aiSummary?: true
   snoozedUntil?: true
+  outlookMessageId?: true
+  gmailSenderAccountId?: true
   gmailMessageId?: true
   gmailThreadId?: true
   gmailHistoryId?: true
@@ -289,6 +301,8 @@ export type EmailGroupByOutputType = {
   category: $Enums.EmailCategory
   aiSummary: string | null
   snoozedUntil: Date | null
+  outlookMessageId: string | null
+  gmailSenderAccountId: string | null
   gmailMessageId: string | null
   gmailThreadId: string | null
   gmailHistoryId: string | null
@@ -341,6 +355,8 @@ export type EmailWhereInput = {
   category?: Prisma.EnumEmailCategoryFilter<"Email"> | $Enums.EmailCategory
   aiSummary?: Prisma.StringNullableFilter<"Email"> | string | null
   snoozedUntil?: Prisma.DateTimeNullableFilter<"Email"> | Date | string | null
+  outlookMessageId?: Prisma.StringNullableFilter<"Email"> | string | null
+  gmailSenderAccountId?: Prisma.StringNullableFilter<"Email"> | string | null
   gmailMessageId?: Prisma.StringNullableFilter<"Email"> | string | null
   gmailThreadId?: Prisma.StringNullableFilter<"Email"> | string | null
   gmailHistoryId?: Prisma.StringNullableFilter<"Email"> | string | null
@@ -385,6 +401,8 @@ export type EmailOrderByWithRelationInput = {
   category?: Prisma.SortOrder
   aiSummary?: Prisma.SortOrderInput | Prisma.SortOrder
   snoozedUntil?: Prisma.SortOrderInput | Prisma.SortOrder
+  outlookMessageId?: Prisma.SortOrderInput | Prisma.SortOrder
+  gmailSenderAccountId?: Prisma.SortOrderInput | Prisma.SortOrder
   gmailMessageId?: Prisma.SortOrderInput | Prisma.SortOrder
   gmailThreadId?: Prisma.SortOrderInput | Prisma.SortOrder
   gmailHistoryId?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -407,7 +425,7 @@ export type EmailOrderByWithRelationInput = {
 
 export type EmailWhereUniqueInput = Prisma.AtLeast<{
   id?: string
-  userId_gmailMessageId?: Prisma.EmailUserIdGmailMessageIdCompoundUniqueInput
+  userId_accountId_gmailMessageId?: Prisma.EmailUserIdAccountIdGmailMessageIdCompoundUniqueInput
   AND?: Prisma.EmailWhereInput | Prisma.EmailWhereInput[]
   OR?: Prisma.EmailWhereInput[]
   NOT?: Prisma.EmailWhereInput | Prisma.EmailWhereInput[]
@@ -433,6 +451,8 @@ export type EmailWhereUniqueInput = Prisma.AtLeast<{
   category?: Prisma.EnumEmailCategoryFilter<"Email"> | $Enums.EmailCategory
   aiSummary?: Prisma.StringNullableFilter<"Email"> | string | null
   snoozedUntil?: Prisma.DateTimeNullableFilter<"Email"> | Date | string | null
+  outlookMessageId?: Prisma.StringNullableFilter<"Email"> | string | null
+  gmailSenderAccountId?: Prisma.StringNullableFilter<"Email"> | string | null
   gmailMessageId?: Prisma.StringNullableFilter<"Email"> | string | null
   gmailThreadId?: Prisma.StringNullableFilter<"Email"> | string | null
   gmailHistoryId?: Prisma.StringNullableFilter<"Email"> | string | null
@@ -451,7 +471,7 @@ export type EmailWhereUniqueInput = Prisma.AtLeast<{
   securityReports?: Prisma.EmailSecurityReportListRelationFilter
   emailSecurityFeedback?: Prisma.EmailSecurityFeedbackListRelationFilter
   categoryFeedback?: Prisma.EmailCategoryFeedbackListRelationFilter
-}, "id" | "userId_gmailMessageId">
+}, "id" | "userId_accountId_gmailMessageId">
 
 export type EmailOrderByWithAggregationInput = {
   id?: Prisma.SortOrder
@@ -477,6 +497,8 @@ export type EmailOrderByWithAggregationInput = {
   category?: Prisma.SortOrder
   aiSummary?: Prisma.SortOrderInput | Prisma.SortOrder
   snoozedUntil?: Prisma.SortOrderInput | Prisma.SortOrder
+  outlookMessageId?: Prisma.SortOrderInput | Prisma.SortOrder
+  gmailSenderAccountId?: Prisma.SortOrderInput | Prisma.SortOrder
   gmailMessageId?: Prisma.SortOrderInput | Prisma.SortOrder
   gmailThreadId?: Prisma.SortOrderInput | Prisma.SortOrder
   gmailHistoryId?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -514,6 +536,8 @@ export type EmailScalarWhereWithAggregatesInput = {
   category?: Prisma.EnumEmailCategoryWithAggregatesFilter<"Email"> | $Enums.EmailCategory
   aiSummary?: Prisma.StringNullableWithAggregatesFilter<"Email"> | string | null
   snoozedUntil?: Prisma.DateTimeNullableWithAggregatesFilter<"Email"> | Date | string | null
+  outlookMessageId?: Prisma.StringNullableWithAggregatesFilter<"Email"> | string | null
+  gmailSenderAccountId?: Prisma.StringNullableWithAggregatesFilter<"Email"> | string | null
   gmailMessageId?: Prisma.StringNullableWithAggregatesFilter<"Email"> | string | null
   gmailThreadId?: Prisma.StringNullableWithAggregatesFilter<"Email"> | string | null
   gmailHistoryId?: Prisma.StringNullableWithAggregatesFilter<"Email"> | string | null
@@ -542,6 +566,8 @@ export type EmailCreateInput = {
   category?: $Enums.EmailCategory
   aiSummary?: string | null
   snoozedUntil?: Date | string | null
+  outlookMessageId?: string | null
+  gmailSenderAccountId?: string | null
   gmailMessageId?: string | null
   gmailThreadId?: string | null
   gmailHistoryId?: string | null
@@ -586,6 +612,8 @@ export type EmailUncheckedCreateInput = {
   category?: $Enums.EmailCategory
   aiSummary?: string | null
   snoozedUntil?: Date | string | null
+  outlookMessageId?: string | null
+  gmailSenderAccountId?: string | null
   gmailMessageId?: string | null
   gmailThreadId?: string | null
   gmailHistoryId?: string | null
@@ -624,6 +652,8 @@ export type EmailUpdateInput = {
   category?: Prisma.EnumEmailCategoryFieldUpdateOperationsInput | $Enums.EmailCategory
   aiSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   snoozedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  outlookMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gmailSenderAccountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -668,6 +698,8 @@ export type EmailUncheckedUpdateInput = {
   category?: Prisma.EnumEmailCategoryFieldUpdateOperationsInput | $Enums.EmailCategory
   aiSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   snoozedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  outlookMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gmailSenderAccountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -709,6 +741,8 @@ export type EmailCreateManyInput = {
   category?: $Enums.EmailCategory
   aiSummary?: string | null
   snoozedUntil?: Date | string | null
+  outlookMessageId?: string | null
+  gmailSenderAccountId?: string | null
   gmailMessageId?: string | null
   gmailThreadId?: string | null
   gmailHistoryId?: string | null
@@ -737,6 +771,8 @@ export type EmailUpdateManyMutationInput = {
   category?: Prisma.EnumEmailCategoryFieldUpdateOperationsInput | $Enums.EmailCategory
   aiSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   snoozedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  outlookMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gmailSenderAccountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -768,6 +804,8 @@ export type EmailUncheckedUpdateManyInput = {
   category?: Prisma.EnumEmailCategoryFieldUpdateOperationsInput | $Enums.EmailCategory
   aiSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   snoozedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  outlookMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gmailSenderAccountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -795,8 +833,9 @@ export type EmailScalarRelationFilter = {
   isNot?: Prisma.EmailWhereInput
 }
 
-export type EmailUserIdGmailMessageIdCompoundUniqueInput = {
+export type EmailUserIdAccountIdGmailMessageIdCompoundUniqueInput = {
   userId: string
+  accountId: string
   gmailMessageId: string
 }
 
@@ -824,6 +863,8 @@ export type EmailCountOrderByAggregateInput = {
   category?: Prisma.SortOrder
   aiSummary?: Prisma.SortOrder
   snoozedUntil?: Prisma.SortOrder
+  outlookMessageId?: Prisma.SortOrder
+  gmailSenderAccountId?: Prisma.SortOrder
   gmailMessageId?: Prisma.SortOrder
   gmailThreadId?: Prisma.SortOrder
   gmailHistoryId?: Prisma.SortOrder
@@ -850,6 +891,8 @@ export type EmailMaxOrderByAggregateInput = {
   category?: Prisma.SortOrder
   aiSummary?: Prisma.SortOrder
   snoozedUntil?: Prisma.SortOrder
+  outlookMessageId?: Prisma.SortOrder
+  gmailSenderAccountId?: Prisma.SortOrder
   gmailMessageId?: Prisma.SortOrder
   gmailThreadId?: Prisma.SortOrder
   gmailHistoryId?: Prisma.SortOrder
@@ -876,6 +919,8 @@ export type EmailMinOrderByAggregateInput = {
   category?: Prisma.SortOrder
   aiSummary?: Prisma.SortOrder
   snoozedUntil?: Prisma.SortOrder
+  outlookMessageId?: Prisma.SortOrder
+  gmailSenderAccountId?: Prisma.SortOrder
   gmailMessageId?: Prisma.SortOrder
   gmailThreadId?: Prisma.SortOrder
   gmailHistoryId?: Prisma.SortOrder
@@ -1184,6 +1229,8 @@ export type EmailCreateWithoutUserInput = {
   category?: $Enums.EmailCategory
   aiSummary?: string | null
   snoozedUntil?: Date | string | null
+  outlookMessageId?: string | null
+  gmailSenderAccountId?: string | null
   gmailMessageId?: string | null
   gmailThreadId?: string | null
   gmailHistoryId?: string | null
@@ -1226,6 +1273,8 @@ export type EmailUncheckedCreateWithoutUserInput = {
   category?: $Enums.EmailCategory
   aiSummary?: string | null
   snoozedUntil?: Date | string | null
+  outlookMessageId?: string | null
+  gmailSenderAccountId?: string | null
   gmailMessageId?: string | null
   gmailThreadId?: string | null
   gmailHistoryId?: string | null
@@ -1296,6 +1345,8 @@ export type EmailScalarWhereInput = {
   category?: Prisma.EnumEmailCategoryFilter<"Email"> | $Enums.EmailCategory
   aiSummary?: Prisma.StringNullableFilter<"Email"> | string | null
   snoozedUntil?: Prisma.DateTimeNullableFilter<"Email"> | Date | string | null
+  outlookMessageId?: Prisma.StringNullableFilter<"Email"> | string | null
+  gmailSenderAccountId?: Prisma.StringNullableFilter<"Email"> | string | null
   gmailMessageId?: Prisma.StringNullableFilter<"Email"> | string | null
   gmailThreadId?: Prisma.StringNullableFilter<"Email"> | string | null
   gmailHistoryId?: Prisma.StringNullableFilter<"Email"> | string | null
@@ -1324,6 +1375,8 @@ export type EmailCreateWithoutIdempotencyKeysInput = {
   category?: $Enums.EmailCategory
   aiSummary?: string | null
   snoozedUntil?: Date | string | null
+  outlookMessageId?: string | null
+  gmailSenderAccountId?: string | null
   gmailMessageId?: string | null
   gmailThreadId?: string | null
   gmailHistoryId?: string | null
@@ -1367,6 +1420,8 @@ export type EmailUncheckedCreateWithoutIdempotencyKeysInput = {
   category?: $Enums.EmailCategory
   aiSummary?: string | null
   snoozedUntil?: Date | string | null
+  outlookMessageId?: string | null
+  gmailSenderAccountId?: string | null
   gmailMessageId?: string | null
   gmailThreadId?: string | null
   gmailHistoryId?: string | null
@@ -1420,6 +1475,8 @@ export type EmailUpdateWithoutIdempotencyKeysInput = {
   category?: Prisma.EnumEmailCategoryFieldUpdateOperationsInput | $Enums.EmailCategory
   aiSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   snoozedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  outlookMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gmailSenderAccountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1463,6 +1520,8 @@ export type EmailUncheckedUpdateWithoutIdempotencyKeysInput = {
   category?: Prisma.EnumEmailCategoryFieldUpdateOperationsInput | $Enums.EmailCategory
   aiSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   snoozedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  outlookMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gmailSenderAccountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1500,6 +1559,8 @@ export type EmailCreateWithoutDispatchOutboxInput = {
   category?: $Enums.EmailCategory
   aiSummary?: string | null
   snoozedUntil?: Date | string | null
+  outlookMessageId?: string | null
+  gmailSenderAccountId?: string | null
   gmailMessageId?: string | null
   gmailThreadId?: string | null
   gmailHistoryId?: string | null
@@ -1543,6 +1604,8 @@ export type EmailUncheckedCreateWithoutDispatchOutboxInput = {
   category?: $Enums.EmailCategory
   aiSummary?: string | null
   snoozedUntil?: Date | string | null
+  outlookMessageId?: string | null
+  gmailSenderAccountId?: string | null
   gmailMessageId?: string | null
   gmailThreadId?: string | null
   gmailHistoryId?: string | null
@@ -1596,6 +1659,8 @@ export type EmailUpdateWithoutDispatchOutboxInput = {
   category?: Prisma.EnumEmailCategoryFieldUpdateOperationsInput | $Enums.EmailCategory
   aiSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   snoozedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  outlookMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gmailSenderAccountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1639,6 +1704,8 @@ export type EmailUncheckedUpdateWithoutDispatchOutboxInput = {
   category?: Prisma.EnumEmailCategoryFieldUpdateOperationsInput | $Enums.EmailCategory
   aiSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   snoozedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  outlookMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gmailSenderAccountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1676,6 +1743,8 @@ export type EmailCreateWithoutThreatAnalysisInput = {
   category?: $Enums.EmailCategory
   aiSummary?: string | null
   snoozedUntil?: Date | string | null
+  outlookMessageId?: string | null
+  gmailSenderAccountId?: string | null
   gmailMessageId?: string | null
   gmailThreadId?: string | null
   gmailHistoryId?: string | null
@@ -1719,6 +1788,8 @@ export type EmailUncheckedCreateWithoutThreatAnalysisInput = {
   category?: $Enums.EmailCategory
   aiSummary?: string | null
   snoozedUntil?: Date | string | null
+  outlookMessageId?: string | null
+  gmailSenderAccountId?: string | null
   gmailMessageId?: string | null
   gmailThreadId?: string | null
   gmailHistoryId?: string | null
@@ -1772,6 +1843,8 @@ export type EmailUpdateWithoutThreatAnalysisInput = {
   category?: Prisma.EnumEmailCategoryFieldUpdateOperationsInput | $Enums.EmailCategory
   aiSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   snoozedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  outlookMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gmailSenderAccountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1815,6 +1888,8 @@ export type EmailUncheckedUpdateWithoutThreatAnalysisInput = {
   category?: Prisma.EnumEmailCategoryFieldUpdateOperationsInput | $Enums.EmailCategory
   aiSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   snoozedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  outlookMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gmailSenderAccountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1852,6 +1927,8 @@ export type EmailCreateWithoutCategoryFeedbackInput = {
   category?: $Enums.EmailCategory
   aiSummary?: string | null
   snoozedUntil?: Date | string | null
+  outlookMessageId?: string | null
+  gmailSenderAccountId?: string | null
   gmailMessageId?: string | null
   gmailThreadId?: string | null
   gmailHistoryId?: string | null
@@ -1895,6 +1972,8 @@ export type EmailUncheckedCreateWithoutCategoryFeedbackInput = {
   category?: $Enums.EmailCategory
   aiSummary?: string | null
   snoozedUntil?: Date | string | null
+  outlookMessageId?: string | null
+  gmailSenderAccountId?: string | null
   gmailMessageId?: string | null
   gmailThreadId?: string | null
   gmailHistoryId?: string | null
@@ -1948,6 +2027,8 @@ export type EmailUpdateWithoutCategoryFeedbackInput = {
   category?: Prisma.EnumEmailCategoryFieldUpdateOperationsInput | $Enums.EmailCategory
   aiSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   snoozedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  outlookMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gmailSenderAccountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1991,6 +2072,8 @@ export type EmailUncheckedUpdateWithoutCategoryFeedbackInput = {
   category?: Prisma.EnumEmailCategoryFieldUpdateOperationsInput | $Enums.EmailCategory
   aiSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   snoozedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  outlookMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gmailSenderAccountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -2028,6 +2111,8 @@ export type EmailCreateWithoutAiPhishingAnalysesInput = {
   category?: $Enums.EmailCategory
   aiSummary?: string | null
   snoozedUntil?: Date | string | null
+  outlookMessageId?: string | null
+  gmailSenderAccountId?: string | null
   gmailMessageId?: string | null
   gmailThreadId?: string | null
   gmailHistoryId?: string | null
@@ -2071,6 +2156,8 @@ export type EmailUncheckedCreateWithoutAiPhishingAnalysesInput = {
   category?: $Enums.EmailCategory
   aiSummary?: string | null
   snoozedUntil?: Date | string | null
+  outlookMessageId?: string | null
+  gmailSenderAccountId?: string | null
   gmailMessageId?: string | null
   gmailThreadId?: string | null
   gmailHistoryId?: string | null
@@ -2124,6 +2211,8 @@ export type EmailUpdateWithoutAiPhishingAnalysesInput = {
   category?: Prisma.EnumEmailCategoryFieldUpdateOperationsInput | $Enums.EmailCategory
   aiSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   snoozedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  outlookMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gmailSenderAccountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -2167,6 +2256,8 @@ export type EmailUncheckedUpdateWithoutAiPhishingAnalysesInput = {
   category?: Prisma.EnumEmailCategoryFieldUpdateOperationsInput | $Enums.EmailCategory
   aiSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   snoozedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  outlookMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gmailSenderAccountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -2204,6 +2295,8 @@ export type EmailCreateWithoutSecurityReportsInput = {
   category?: $Enums.EmailCategory
   aiSummary?: string | null
   snoozedUntil?: Date | string | null
+  outlookMessageId?: string | null
+  gmailSenderAccountId?: string | null
   gmailMessageId?: string | null
   gmailThreadId?: string | null
   gmailHistoryId?: string | null
@@ -2247,6 +2340,8 @@ export type EmailUncheckedCreateWithoutSecurityReportsInput = {
   category?: $Enums.EmailCategory
   aiSummary?: string | null
   snoozedUntil?: Date | string | null
+  outlookMessageId?: string | null
+  gmailSenderAccountId?: string | null
   gmailMessageId?: string | null
   gmailThreadId?: string | null
   gmailHistoryId?: string | null
@@ -2300,6 +2395,8 @@ export type EmailUpdateWithoutSecurityReportsInput = {
   category?: Prisma.EnumEmailCategoryFieldUpdateOperationsInput | $Enums.EmailCategory
   aiSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   snoozedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  outlookMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gmailSenderAccountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -2343,6 +2440,8 @@ export type EmailUncheckedUpdateWithoutSecurityReportsInput = {
   category?: Prisma.EnumEmailCategoryFieldUpdateOperationsInput | $Enums.EmailCategory
   aiSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   snoozedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  outlookMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gmailSenderAccountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -2380,6 +2479,8 @@ export type EmailCreateWithoutEmailSecurityFeedbackInput = {
   category?: $Enums.EmailCategory
   aiSummary?: string | null
   snoozedUntil?: Date | string | null
+  outlookMessageId?: string | null
+  gmailSenderAccountId?: string | null
   gmailMessageId?: string | null
   gmailThreadId?: string | null
   gmailHistoryId?: string | null
@@ -2423,6 +2524,8 @@ export type EmailUncheckedCreateWithoutEmailSecurityFeedbackInput = {
   category?: $Enums.EmailCategory
   aiSummary?: string | null
   snoozedUntil?: Date | string | null
+  outlookMessageId?: string | null
+  gmailSenderAccountId?: string | null
   gmailMessageId?: string | null
   gmailThreadId?: string | null
   gmailHistoryId?: string | null
@@ -2476,6 +2579,8 @@ export type EmailUpdateWithoutEmailSecurityFeedbackInput = {
   category?: Prisma.EnumEmailCategoryFieldUpdateOperationsInput | $Enums.EmailCategory
   aiSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   snoozedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  outlookMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gmailSenderAccountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -2519,6 +2624,8 @@ export type EmailUncheckedUpdateWithoutEmailSecurityFeedbackInput = {
   category?: Prisma.EnumEmailCategoryFieldUpdateOperationsInput | $Enums.EmailCategory
   aiSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   snoozedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  outlookMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gmailSenderAccountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -2556,6 +2663,8 @@ export type EmailCreateWithoutEmailFollowUpsInput = {
   category?: $Enums.EmailCategory
   aiSummary?: string | null
   snoozedUntil?: Date | string | null
+  outlookMessageId?: string | null
+  gmailSenderAccountId?: string | null
   gmailMessageId?: string | null
   gmailThreadId?: string | null
   gmailHistoryId?: string | null
@@ -2599,6 +2708,8 @@ export type EmailUncheckedCreateWithoutEmailFollowUpsInput = {
   category?: $Enums.EmailCategory
   aiSummary?: string | null
   snoozedUntil?: Date | string | null
+  outlookMessageId?: string | null
+  gmailSenderAccountId?: string | null
   gmailMessageId?: string | null
   gmailThreadId?: string | null
   gmailHistoryId?: string | null
@@ -2652,6 +2763,8 @@ export type EmailUpdateWithoutEmailFollowUpsInput = {
   category?: Prisma.EnumEmailCategoryFieldUpdateOperationsInput | $Enums.EmailCategory
   aiSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   snoozedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  outlookMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gmailSenderAccountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -2695,6 +2808,8 @@ export type EmailUncheckedUpdateWithoutEmailFollowUpsInput = {
   category?: Prisma.EnumEmailCategoryFieldUpdateOperationsInput | $Enums.EmailCategory
   aiSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   snoozedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  outlookMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gmailSenderAccountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -2732,6 +2847,8 @@ export type EmailCreateWithoutAccountInput = {
   category?: $Enums.EmailCategory
   aiSummary?: string | null
   snoozedUntil?: Date | string | null
+  outlookMessageId?: string | null
+  gmailSenderAccountId?: string | null
   gmailMessageId?: string | null
   gmailThreadId?: string | null
   gmailHistoryId?: string | null
@@ -2774,6 +2891,8 @@ export type EmailUncheckedCreateWithoutAccountInput = {
   category?: $Enums.EmailCategory
   aiSummary?: string | null
   snoozedUntil?: Date | string | null
+  outlookMessageId?: string | null
+  gmailSenderAccountId?: string | null
   gmailMessageId?: string | null
   gmailThreadId?: string | null
   gmailHistoryId?: string | null
@@ -2838,6 +2957,8 @@ export type EmailCreateWithoutTasksInput = {
   category?: $Enums.EmailCategory
   aiSummary?: string | null
   snoozedUntil?: Date | string | null
+  outlookMessageId?: string | null
+  gmailSenderAccountId?: string | null
   gmailMessageId?: string | null
   gmailThreadId?: string | null
   gmailHistoryId?: string | null
@@ -2881,6 +3002,8 @@ export type EmailUncheckedCreateWithoutTasksInput = {
   category?: $Enums.EmailCategory
   aiSummary?: string | null
   snoozedUntil?: Date | string | null
+  outlookMessageId?: string | null
+  gmailSenderAccountId?: string | null
   gmailMessageId?: string | null
   gmailThreadId?: string | null
   gmailHistoryId?: string | null
@@ -2934,6 +3057,8 @@ export type EmailUpdateWithoutTasksInput = {
   category?: Prisma.EnumEmailCategoryFieldUpdateOperationsInput | $Enums.EmailCategory
   aiSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   snoozedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  outlookMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gmailSenderAccountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -2977,6 +3102,8 @@ export type EmailUncheckedUpdateWithoutTasksInput = {
   category?: Prisma.EnumEmailCategoryFieldUpdateOperationsInput | $Enums.EmailCategory
   aiSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   snoozedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  outlookMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gmailSenderAccountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -3014,6 +3141,8 @@ export type EmailCreateWithoutCalendarEventsInput = {
   category?: $Enums.EmailCategory
   aiSummary?: string | null
   snoozedUntil?: Date | string | null
+  outlookMessageId?: string | null
+  gmailSenderAccountId?: string | null
   gmailMessageId?: string | null
   gmailThreadId?: string | null
   gmailHistoryId?: string | null
@@ -3057,6 +3186,8 @@ export type EmailUncheckedCreateWithoutCalendarEventsInput = {
   category?: $Enums.EmailCategory
   aiSummary?: string | null
   snoozedUntil?: Date | string | null
+  outlookMessageId?: string | null
+  gmailSenderAccountId?: string | null
   gmailMessageId?: string | null
   gmailThreadId?: string | null
   gmailHistoryId?: string | null
@@ -3110,6 +3241,8 @@ export type EmailUpdateWithoutCalendarEventsInput = {
   category?: Prisma.EnumEmailCategoryFieldUpdateOperationsInput | $Enums.EmailCategory
   aiSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   snoozedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  outlookMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gmailSenderAccountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -3153,6 +3286,8 @@ export type EmailUncheckedUpdateWithoutCalendarEventsInput = {
   category?: Prisma.EnumEmailCategoryFieldUpdateOperationsInput | $Enums.EmailCategory
   aiSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   snoozedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  outlookMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gmailSenderAccountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -3190,6 +3325,8 @@ export type EmailCreateWithoutFoldersInput = {
   category?: $Enums.EmailCategory
   aiSummary?: string | null
   snoozedUntil?: Date | string | null
+  outlookMessageId?: string | null
+  gmailSenderAccountId?: string | null
   gmailMessageId?: string | null
   gmailThreadId?: string | null
   gmailHistoryId?: string | null
@@ -3232,6 +3369,8 @@ export type EmailUncheckedCreateWithoutFoldersInput = {
   category?: $Enums.EmailCategory
   aiSummary?: string | null
   snoozedUntil?: Date | string | null
+  outlookMessageId?: string | null
+  gmailSenderAccountId?: string | null
   gmailMessageId?: string | null
   gmailThreadId?: string | null
   gmailHistoryId?: string | null
@@ -3298,6 +3437,8 @@ export type EmailCreateManyUserInput = {
   category?: $Enums.EmailCategory
   aiSummary?: string | null
   snoozedUntil?: Date | string | null
+  outlookMessageId?: string | null
+  gmailSenderAccountId?: string | null
   gmailMessageId?: string | null
   gmailThreadId?: string | null
   gmailHistoryId?: string | null
@@ -3326,6 +3467,8 @@ export type EmailUpdateWithoutUserInput = {
   category?: Prisma.EnumEmailCategoryFieldUpdateOperationsInput | $Enums.EmailCategory
   aiSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   snoozedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  outlookMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gmailSenderAccountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -3368,6 +3511,8 @@ export type EmailUncheckedUpdateWithoutUserInput = {
   category?: Prisma.EnumEmailCategoryFieldUpdateOperationsInput | $Enums.EmailCategory
   aiSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   snoozedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  outlookMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gmailSenderAccountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -3408,6 +3553,8 @@ export type EmailUncheckedUpdateManyWithoutUserInput = {
   category?: Prisma.EnumEmailCategoryFieldUpdateOperationsInput | $Enums.EmailCategory
   aiSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   snoozedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  outlookMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gmailSenderAccountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -3438,6 +3585,8 @@ export type EmailCreateManyAccountInput = {
   category?: $Enums.EmailCategory
   aiSummary?: string | null
   snoozedUntil?: Date | string | null
+  outlookMessageId?: string | null
+  gmailSenderAccountId?: string | null
   gmailMessageId?: string | null
   gmailThreadId?: string | null
   gmailHistoryId?: string | null
@@ -3466,6 +3615,8 @@ export type EmailUpdateWithoutAccountInput = {
   category?: Prisma.EnumEmailCategoryFieldUpdateOperationsInput | $Enums.EmailCategory
   aiSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   snoozedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  outlookMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gmailSenderAccountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -3508,6 +3659,8 @@ export type EmailUncheckedUpdateWithoutAccountInput = {
   category?: Prisma.EnumEmailCategoryFieldUpdateOperationsInput | $Enums.EmailCategory
   aiSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   snoozedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  outlookMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gmailSenderAccountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -3548,6 +3701,8 @@ export type EmailUncheckedUpdateManyWithoutAccountInput = {
   category?: Prisma.EnumEmailCategoryFieldUpdateOperationsInput | $Enums.EmailCategory
   aiSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   snoozedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  outlookMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gmailSenderAccountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -3578,6 +3733,8 @@ export type EmailCreateManyFoldersInput = {
   category?: $Enums.EmailCategory
   aiSummary?: string | null
   snoozedUntil?: Date | string | null
+  outlookMessageId?: string | null
+  gmailSenderAccountId?: string | null
   gmailMessageId?: string | null
   gmailThreadId?: string | null
   gmailHistoryId?: string | null
@@ -3606,6 +3763,8 @@ export type EmailUpdateWithoutFoldersInput = {
   category?: Prisma.EnumEmailCategoryFieldUpdateOperationsInput | $Enums.EmailCategory
   aiSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   snoozedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  outlookMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gmailSenderAccountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -3648,6 +3807,8 @@ export type EmailUncheckedUpdateWithoutFoldersInput = {
   category?: Prisma.EnumEmailCategoryFieldUpdateOperationsInput | $Enums.EmailCategory
   aiSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   snoozedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  outlookMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gmailSenderAccountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -3688,6 +3849,8 @@ export type EmailUncheckedUpdateManyWithoutFoldersInput = {
   category?: Prisma.EnumEmailCategoryFieldUpdateOperationsInput | $Enums.EmailCategory
   aiSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   snoozedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  outlookMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gmailSenderAccountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailThreadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   gmailHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -3822,6 +3985,8 @@ export type EmailSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = 
   category?: boolean
   aiSummary?: boolean
   snoozedUntil?: boolean
+  outlookMessageId?: boolean
+  gmailSenderAccountId?: boolean
   gmailMessageId?: boolean
   gmailThreadId?: boolean
   gmailHistoryId?: boolean
@@ -3867,6 +4032,8 @@ export type EmailSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensi
   category?: boolean
   aiSummary?: boolean
   snoozedUntil?: boolean
+  outlookMessageId?: boolean
+  gmailSenderAccountId?: boolean
   gmailMessageId?: boolean
   gmailThreadId?: boolean
   gmailHistoryId?: boolean
@@ -3901,6 +4068,8 @@ export type EmailSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensi
   category?: boolean
   aiSummary?: boolean
   snoozedUntil?: boolean
+  outlookMessageId?: boolean
+  gmailSenderAccountId?: boolean
   gmailMessageId?: boolean
   gmailThreadId?: boolean
   gmailHistoryId?: boolean
@@ -3935,6 +4104,8 @@ export type EmailSelectScalar = {
   category?: boolean
   aiSummary?: boolean
   snoozedUntil?: boolean
+  outlookMessageId?: boolean
+  gmailSenderAccountId?: boolean
   gmailMessageId?: boolean
   gmailThreadId?: boolean
   gmailHistoryId?: boolean
@@ -3942,7 +4113,7 @@ export type EmailSelectScalar = {
   createdAt?: boolean
 }
 
-export type EmailOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "userId" | "accountId" | "subject" | "from_email" | "from_name" | "to_addresses" | "cc_addresses" | "bcc_addresses" | "body_html" | "body_text" | "folder" | "custom_folder_id" | "isRead" | "isStarred" | "is_draft" | "attachments" | "threadId" | "reply_to_id" | "labels" | "category" | "aiSummary" | "snoozedUntil" | "gmailMessageId" | "gmailThreadId" | "gmailHistoryId" | "sent_at" | "createdAt", ExtArgs["result"]["email"]>
+export type EmailOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "userId" | "accountId" | "subject" | "from_email" | "from_name" | "to_addresses" | "cc_addresses" | "bcc_addresses" | "body_html" | "body_text" | "folder" | "custom_folder_id" | "isRead" | "isStarred" | "is_draft" | "attachments" | "threadId" | "reply_to_id" | "labels" | "category" | "aiSummary" | "snoozedUntil" | "outlookMessageId" | "gmailSenderAccountId" | "gmailMessageId" | "gmailThreadId" | "gmailHistoryId" | "sent_at" | "createdAt", ExtArgs["result"]["email"]>
 export type EmailInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   folders?: boolean | Prisma.Email$foldersArgs<ExtArgs>
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
@@ -4011,6 +4182,8 @@ export type $EmailPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs 
     category: $Enums.EmailCategory
     aiSummary: string | null
     snoozedUntil: Date | null
+    outlookMessageId: string | null
+    gmailSenderAccountId: string | null
     gmailMessageId: string | null
     gmailThreadId: string | null
     gmailHistoryId: string | null
@@ -4475,6 +4648,8 @@ export interface EmailFieldRefs {
   readonly category: Prisma.FieldRef<"Email", 'EmailCategory'>
   readonly aiSummary: Prisma.FieldRef<"Email", 'String'>
   readonly snoozedUntil: Prisma.FieldRef<"Email", 'DateTime'>
+  readonly outlookMessageId: Prisma.FieldRef<"Email", 'String'>
+  readonly gmailSenderAccountId: Prisma.FieldRef<"Email", 'String'>
   readonly gmailMessageId: Prisma.FieldRef<"Email", 'String'>
   readonly gmailThreadId: Prisma.FieldRef<"Email", 'String'>
   readonly gmailHistoryId: Prisma.FieldRef<"Email", 'String'>

@@ -1,3 +1,8 @@
+import { MailMemory } from "./mail-memory";
+import { checkBeforeSend } from "@/components/mail-memory-logic";
+import { isRtlLocale } from "@/lib/i18n-config";
+import { useAuth } from "@/hooks/use-auth";
+import { queueMail } from "@/lib/outlook-outbox";
 import React from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -17,7 +22,7 @@ import {
 } from "@workspace/api-client-react";
 import { useToast } from "@/hooks/use-toast";
 import { useI18n } from "@/hooks/use-i18n";
-import { listProductivityAccounts } from "@/lib/feature-api";
+import { featureRequest, listProductivityAccounts } from "@/lib/feature-api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   FileText,
@@ -61,6 +66,15 @@ const composeSchema = z.object({
 
 type ComposeValues = z.infer<typeof composeSchema>;
 
+function nextLocalMinute() {
+  const minute = new Date(Date.now() + 60_000);
+  return new Date(minute.getTime() - minute.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
+function isScheduledDateInFuture(date: Date): boolean {
+  return date.getTime() > Date.now();
+}
+
 function parseRecipients(value: string): string[] {
   return value
     .split(/[;,]/)
@@ -103,8 +117,8 @@ async function fetchWithAuth(input: RequestInfo | URL, init: RequestInit = {}): 
     return fetch(input, { ...init, headers });
   };
 
-  let accessToken = localStorage.getItem("novamail-access");
-  let response = await request(accessToken);
+  const accessToken = localStorage.getItem("novamail-access");
+  const response = await request(accessToken);
   if (response.status !== 401) return response;
 
   // Shared single-flight refresh (see refreshAccessToken): never POST /api/auth/refresh from here directly.
@@ -179,7 +193,8 @@ export function ComposeModal({
   inReplyTo,
   references,
 }: ComposeModalProps) {
-  const { t } = useI18n();
+  const { user } = useAuth();
+  const { t, locale } = useI18n();
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
@@ -188,8 +203,12 @@ export function ComposeModal({
     queryFn: listProductivityAccounts,
     enabled: open,
   });
+  const listId = React.useId();
+  const addressBook = useQuery({
+    queryKey: ["organizer-contacts",user?.id], enabled: open && !!user, retry:false,
+    queryFn:()=>featureRequest<Array<{id:string;name:string;email:string;phone:string}>>("/productivity/organizer/contacts"),
+  });
   const [chosenSender, setChosenSender] = React.useState<string | null>(null);
-  React.useEffect(() => { if (!open) setChosenSender(null); }, [open]);
   const senderAccounts = mailboxes?.accounts.filter(account => (account.provider === "gmail" || account.provider === "outlook")) ?? [];
   const defaultAccount = mailboxes?.accounts.find(account => account.id === defaultSender);
   const externalDefault = defaultSender !== "all" && defaultSender !== "local";
@@ -202,14 +221,35 @@ export function ComposeModal({
   const cancelEmailMutation = useCancelEmailSend();
 
   const fileInputRef = React.useRef<HTMLInputElement>(null);
-  const editorRef = React.useRef<HTMLDivElement>(null);
+  const editorRef = React.useRef<HTMLDivElement | null>(null);
   const uploadedThisSessionRef = React.useRef<Set<string>>(new Set());
 
+  const incomingSeed = {
+    open,
+    owner: user?.id,
+    signature: JSON.stringify([draftId, replyToId, defaultTo, defaultCc, defaultBcc,
+      defaultSubject, defaultBody, defaultAttachments ?? [], inReplyTo, references]),
+    recipients: {
+      to: parseRecipients(defaultTo || ""),
+      cc: parseRecipients(defaultCc || ""),
+      bcc: parseRecipients(defaultBcc || ""),
+    },
+    subject: defaultSubject || "",
+    body: defaultBody || "",
+    attachments: mergeAttachments(defaultAttachments || []),
+  };
+  const [sessionSeed, setSessionSeed] = React.useState(incomingSeed);
   const [selectedFiles, setSelectedFiles] = React.useState<File[]>([]);
-  const [savedAttachments, setSavedAttachments] = React.useState<ComposeAttachment[]>([]);
+  const [savedAttachments, setSavedAttachments] = React.useState<ComposeAttachment[]>(sessionSeed.attachments);
   const [isUploading, setIsUploading] = React.useState(false);
   const [undoDelaySeconds, setUndoDelaySeconds] = React.useState(8);
   const [scheduledAt, setScheduledAt] = React.useState("");
+  const [scheduledMin, setScheduledMin] = React.useState(nextLocalMinute);
+  React.useEffect(() => {
+    if (!open) return;
+    const timer = setInterval(() => setScheduledMin(nextLocalMinute()), 30_000);
+    return () => clearInterval(timer);
+  }, [open]);
   const [aiBusy, setAiBusy] = React.useState(false);
   const [aiPrompt, setAiPrompt] = React.useState("");
   const [aiSuggestion, setAiSuggestion] = React.useState<{
@@ -226,7 +266,7 @@ export function ComposeModal({
     durationSeconds: number;
   } | null>(null);
   const [recipientChips, setRecipientChips] = React.useState<Record<"to" | "cc" | "bcc", string[]>>(
-    { to: [], cc: [], bcc: [] },
+    sessionSeed.recipients,
   );
   const [recipientInputs, setRecipientInputs] = React.useState<Record<"to" | "cc" | "bcc", string>>(
     { to: "", cc: "", bcc: "" },
@@ -235,63 +275,69 @@ export function ComposeModal({
   const form = useForm<ComposeValues>({
     resolver: zodResolver(composeSchema),
     defaultValues: {
-      to: defaultTo || "",
-      cc: defaultCc || "",
-      bcc: defaultBcc || "",
-      subject: defaultSubject || "",
-      bodyText: defaultBody || "",
+      to: sessionSeed.recipients.to.join(", "),
+      cc: sessionSeed.recipients.cc.join(", "),
+      bcc: sessionSeed.recipients.bcc.join(", "),
+      subject: sessionSeed.subject,
+      bodyText: sessionSeed.body,
     },
   });
 
+  // Adjust the local session before commit, rather than resetting React state
+  // from an Effect. Do not reset on an equivalent array or unrelated rerender.
+  if (
+    sessionSeed.open !== open ||
+    sessionSeed.owner !== incomingSeed.owner ||
+    (open && sessionSeed.signature !== incomingSeed.signature)
+  ) {
+    setSessionSeed(incomingSeed);
+    if (!open || sessionSeed.owner !== incomingSeed.owner) setChosenSender(null);
+    if (sessionSeed.owner !== incomingSeed.owner) {
+      setTemplates([]);
+      setUndoToast(null);
+    }
+    if (open) {
+      setRecipientChips(incomingSeed.recipients);
+      setRecipientInputs({ to: "", cc: "", bcc: "" });
+      setSelectedFiles([]);
+      setSavedAttachments(incomingSeed.attachments);
+      setUndoDelaySeconds(8);
+      setScheduledAt("");
+      setAiPrompt("");
+      setAiSuggestion(null);
+    }
+  }
+
+  const reset = form.reset;
   React.useEffect(() => {
-    if (!open) {
-      return;
-    }
-
-    void listTemplates()
-      .then((result) => setTemplates(result.templates))
-      .catch(() => undefined);
-
-    const initialRecipients = {
-      to: parseRecipients(defaultTo || ""),
-      cc: parseRecipients(defaultCc || ""),
-      bcc: parseRecipients(defaultBcc || ""),
-    };
-    setRecipientChips(initialRecipients);
-    setRecipientInputs({ to: "", cc: "", bcc: "" });
-    form.reset({
-      to: initialRecipients.to.join(", "),
-      cc: initialRecipients.cc.join(", "),
-      bcc: initialRecipients.bcc.join(", "),
-      subject: defaultSubject || "",
-      bodyText: defaultBody || "",
+    if (!sessionSeed.open) return;
+    reset({
+      to: sessionSeed.recipients.to.join(", "),
+      cc: sessionSeed.recipients.cc.join(", "),
+      bcc: sessionSeed.recipients.bcc.join(", "),
+      subject: sessionSeed.subject,
+      bodyText: sessionSeed.body,
     });
-
-    setSelectedFiles([]);
-    setSavedAttachments(mergeAttachments(defaultAttachments || []));
-    setUndoDelaySeconds(8);
-    setScheduledAt("");
-    setAiSuggestion(null);
     uploadedThisSessionRef.current.clear();
-    if (editorRef.current) {
-      editorRef.current.innerHTML = asEditorHtml(defaultBody || "");
-    }
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  }, [sessionSeed, reset]);
 
-    if (fileInputRef.current) {
-      fileInputRef.current.value = "";
-    }
-  }, [
-    open,
-    draftId,
-    replyToId,
-    defaultTo,
-    defaultCc,
-    defaultBcc,
-    defaultSubject,
-    defaultBody,
-    defaultAttachments,
-    form,
-  ]);
+  // The editor belongs to a Radix portal; initialize it when the DOM node is
+  // attached, including a reopened draft, not on every keystroke.
+  const attachEditor = React.useCallback((node: HTMLDivElement | null) => {
+    editorRef.current = node;
+    if (node) node.innerHTML = asEditorHtml(sessionSeed.body);
+  }, [sessionSeed]);
+
+  const ownerId = user?.id;
+  React.useEffect(() => {
+    if (!open) return;
+    let active = true;
+    void listTemplates()
+      .then((result) => { if (active) setTemplates(result.templates); })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [open, ownerId]);
 
   const syncRecipientField = (
     fieldName: "to" | "cc" | "bcc",
@@ -360,6 +406,7 @@ export function ComposeModal({
                 );
               })}
               <Input
+                list={listId+fieldName}
                 dir="ltr"
                 aria-label={label}
                 aria-invalid={
@@ -384,15 +431,9 @@ export function ComposeModal({
                 onKeyDown={(event) => handleRecipientKeyDown(event, fieldName)}
                 onBlur={() => commitRecipientInput(fieldName)}
               />
-              {recipientInputs[fieldName].trim() ? (
-                <p
-                  className="basis-full text-xs text-muted-foreground"
-                  role="status"
-                  aria-live="polite"
-                >
-                  {t("email.noContactsFound")} · {t("email.autocompleteUnavailable")}
-                </p>
-              ) : null}
+              <datalist id={listId+fieldName}>
+                {addressBook.data?.map(c=><option key={c.id} value={c.email}>{c.name}</option>)}
+              </datalist>
             </div>
           </FormControl>
           <FormMessage className="text-xs" />
@@ -475,11 +516,11 @@ export function ComposeModal({
     onOpenChange(false);
   };
 
-  const invalidateEmailLists = async () => {
+  const invalidateEmailLists = React.useCallback(async () => {
     await queryClient.invalidateQueries({
       queryKey: getListEmailsQueryKey(),
     });
-  };
+  }, [queryClient]);
 
   const closeUndoToast = React.useCallback(() => {
     setUndoToast(null);
@@ -499,9 +540,11 @@ export function ComposeModal({
         variant: "destructive",
       });
     }
-  }, [cancelEmailMutation, invalidateEmailLists, toast, undoToast]);
+  }, [cancelEmailMutation, invalidateEmailLists, toast, undoToast, t]);
 
+  const sendingMemory=React.useRef(false);
   const handleSaveOrSend = async (values: ComposeValues, sendNow: boolean) => {
+    if(sendingMemory.current)return;
     form.clearErrors();
 
     const recipientText = values.to?.trim() || "";
@@ -515,7 +558,7 @@ export function ComposeModal({
     if (
       sendNow &&
       plannedDate &&
-      (Number.isNaN(plannedDate.getTime()) || plannedDate.getTime() <= Date.now())
+      !isScheduledDateInFuture(plannedDate)
     ) {
       toast({ title: t("email.futureDateRequired"), variant: "destructive" });
       return;
@@ -552,9 +595,40 @@ export function ComposeModal({
       return;
     }
 
-    setIsUploading(selectedFiles.length > 0);
+    sendingMemory.current=true;
+    setIsUploading(true);
 
     try {
+      if(sendNow && !await checkBeforeSend({text:bodyText,files:!!(selectedFiles.length||savedAttachments.length),reply:replyToId,locale},t))return;
+      if(sendNow && plannedDate && !isScheduledDateInFuture(plannedDate)){
+        toast({title:t("email.futureDateRequired"),variant:"destructive"});return;
+      }
+      const commonData = {
+        senderAccountId: sender === "local" ? null : sender,
+        to: recipients.map((email) => ({ email })),
+        cc: ccRecipients.map((email) => ({ email })),
+        bcc: bccRecipients.map((email) => ({ email })),
+        subject,
+        bodyHtml: bodyHtml || `<p>${escapeHtml(bodyText).replace(/\n/g, "<br/>")}</p>`,
+        bodyText,
+        attachments: savedAttachments,
+        replyToId: replyToId || undefined,
+        inReplyTo: inReplyTo || undefined,
+        references,
+        scheduledAt: plannedDate ? plannedDate.toISOString() : undefined,
+        undoDelaySeconds: plannedDate ? undefined : undoDelaySeconds,
+      };
+
+      if (sendNow && !navigator.onLine && user) {
+        if (sender !== "local" && !senderAccounts.some(account => account.id === sender)) {
+          toast({title:t("workspace.accountSwitcher"),variant:"destructive"});
+          return;
+        }
+        await queueMail(user.id, commonData, selectedFiles, draftId ?? undefined);
+        toast({title: t("provider.queued")});
+        clearAndClose(true);
+        return;
+      }
       const uploadResults =
         selectedFiles.length > 0
           ? await Promise.allSettled(selectedFiles.map(uploadAttachment))
@@ -588,22 +662,7 @@ export function ComposeModal({
         throw firstUploadError ?? new Error("One or more attachments failed to upload");
       }
 
-      const commonData = {
-        senderAccountId: sender === "local" ? null : sender,
-        to: recipients.map((email) => ({ email })),
-        cc: ccRecipients.map((email) => ({ email })),
-        bcc: bccRecipients.map((email) => ({ email })),
-        subject,
-        bodyHtml: bodyHtml || `<p>${escapeHtml(bodyText).replace(/\n/g, "<br/>")}</p>`,
-        bodyText,
-        attachments,
-        replyToId: replyToId || undefined,
-        inReplyTo: inReplyTo || undefined,
-        references,
-        scheduledAt: plannedDate ? plannedDate.toISOString() : undefined,
-        undoDelaySeconds: plannedDate ? undefined : undoDelaySeconds,
-      };
-
+      commonData.attachments = attachments;
       let savedEmail: {
         id?: string;
         threadId?: string | null;
@@ -690,6 +749,7 @@ export function ComposeModal({
         variant: "destructive",
       });
     } finally {
+      sendingMemory.current=false;
       setIsUploading(false);
     }
   };
@@ -792,8 +852,7 @@ export function ComposeModal({
     cancelEmailMutation.isPending ||
     aiBusy;
 
-  const isRtl =
-    typeof document !== "undefined" && document.documentElement.dir.toLowerCase() === "rtl";
+  const isRtl = isRtlLocale(locale);
 
   return (
     <>
@@ -833,15 +892,17 @@ export function ComposeModal({
 
           <Form {...form}>
             <form
-              onSubmit={form.handleSubmit((values) => handleSaveOrSend(values, true))}
+              onSubmit={(event) => {
+                void form.handleSubmit((values) => handleSaveOrSend(values, true))(event);
+              }}
               dir={isRtl ? "rtl" : "ltr"}
               className="novamail-compose-form flex flex-col flex-1 overflow-hidden"
             >
               <label className="novamail-compose-field px-4 py-2 border-b flex items-center gap-3">
-                <span>{isRtl ? "من" : "From"}</span>
+                <span>{t("email.from")}</span>
                 <select value={sender} onChange={event => setChosenSender(event.target.value)} className="min-w-0 bg-background">
                   <option value="local">Zephyx Mail</option>
-                  {unresolved && <option value={defaultSender} disabled>{isRtl ? "الحساب المحدد" : "Selected mailbox"}</option>}
+                  {unresolved && <option value={defaultSender} disabled>{t("workspace.accountSwitcher")}</option>}
                   {senderAccounts.map(account => <option key={account.id} value={account.id}>{account.emailAddress}</option>)}
                 </select>
               </label>
@@ -1081,7 +1142,7 @@ export function ComposeModal({
                     <FormItem className="h-full space-y-0 flex-1">
                       <FormControl>
                         <div
-                          ref={editorRef}
+                          ref={attachEditor}
                           dir="auto"
                           contentEditable={!isBusy}
                           role="textbox"
@@ -1097,6 +1158,9 @@ export function ComposeModal({
                 />
               </div>
 
+              <MailMemory read={()=>({id:"current-draft",role:"draft",subject:form.getValues("subject")||"",
+                text:editorRef.current?.innerText||stripHtml(form.getValues("bodyText")||""),
+                files:!!(selectedFiles.length || savedAttachments.length)})}/>
               {(savedAttachments.length > 0 || selectedFiles.length > 0) && (
                 <div className="novamail-compose-attachments border-t px-3 py-2 max-h-40 overflow-y-auto">
                   <div className="flex flex-col gap-2">
@@ -1220,7 +1284,12 @@ export function ComposeModal({
                 </div>
 
                 <div className="compose-footer__primary flex items-center gap-2 flex-wrap justify-end">
-                  <details className="relative rounded-lg border border-border/60 bg-background px-2 py-1">
+                  <details
+                    className="relative rounded-lg border border-border/60 bg-background px-2 py-1"
+                    onToggle={(event) => {
+                      if (event.currentTarget.open) setScheduledMin(nextLocalMinute());
+                    }}
+                  >
                     <summary className="cursor-pointer list-none text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
                       {t("email.deliveryOptions")}
                     </summary>
@@ -1230,7 +1299,7 @@ export function ComposeModal({
                         id="scheduled-at"
                         type="datetime-local"
                         value={scheduledAt}
-                        min={new Date(Date.now() + 60_000).toISOString().slice(0, 16)}
+                        min={scheduledMin}
                         onChange={(event) => setScheduledAt(event.target.value)}
                         disabled={isBusy}
                         className="h-8 w-[175px] text-xs"
@@ -1265,7 +1334,9 @@ export function ComposeModal({
                     size="sm"
                     className="gap-2"
                     disabled={isBusy}
-                    onClick={form.handleSubmit((values) => handleSaveOrSend(values, false))}
+                    onClick={(event) => {
+                      void form.handleSubmit((values) => handleSaveOrSend(values, false))(event);
+                    }}
                   >
                     {isBusy && !isUploading ? (
                       <Loader2 className="h-4 w-4 animate-spin" />

@@ -373,9 +373,6 @@ Object.assign(copies, {
   }
 });
 
-export default function Terms() {
-  const { locale } = useI18n();
-
 // TERMS_EXTRA_LANGUAGES_2
 Object.assign(copies, {
   "it": {
@@ -575,9 +572,10 @@ Object.assign(copies, {
   }
 });
 
-  // zh-CN alias for zh
-  if (locale === "zh-CN" && !copies["zh-CN"] && copies["zh"]) { copies["zh-CN"] = copies["zh"]; }
-  const copy = copies[locale] ?? copies.en;
+export default function Terms() {
+  const { locale } = useI18n();
+
+  const copy = copies[locale] ?? (locale === "zh-CN" ? copies.zh : undefined) ?? copies.en;
   const rtl = locale === "ar" || locale === "ur";
   const BackIcon = rtl ? ArrowRight : ArrowLeft;
 

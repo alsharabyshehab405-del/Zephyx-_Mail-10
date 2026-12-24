@@ -37,7 +37,7 @@ describe("bounded Worker graceful shutdown", () => {
 
   it("uses force close as the first close call and leaves resources open while a processor remains", async () => {
     const order: string[] = [];
-    let completed = false;
+    const completed = false;
     const result = await gracefulShutdownWorker(dependencies({
       pauseNewJobs: async () => { order.push("pause"); },
       waitForActiveJobs: async () => false,

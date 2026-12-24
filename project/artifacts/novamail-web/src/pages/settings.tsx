@@ -30,7 +30,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { translateForLocale, useI18n } from "@/hooks/use-i18n";
 import { getIntlLocale, LOCALE_OPTIONS, LOCALES, type Locale } from "@/lib/i18n-config";
 import { useToast } from "@/hooks/use-toast";
-import { useTheme } from "@/components/theme-provider";
+import { useTheme } from "@/components/theme-context";
 import { TwoFactorSettings } from "@/components/two-factor-settings";
 import {
   getApiErrorMessage,
@@ -335,7 +335,7 @@ export default function Settings() {
     },
   });
 
-  const sessions = sessionsQuery.data?.sessions ?? [];
+  const sessions = useMemo(() => sessionsQuery.data?.sessions ?? [], [sessionsQuery.data?.sessions]);
   const otherSessionCount = useMemo(
     () => sessions.filter((session) => !session.isCurrent).length,
     [sessions],

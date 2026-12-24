@@ -9,7 +9,7 @@
  * correctly under Zod v4.
  */
 import { toNestErrors, validateFieldsNatively } from "@hookform/resolvers";
-import { appendErrors } from "react-hook-form";
+import { appendErrors, type FieldValues, type Resolver } from "react-hook-form";
 import type { z } from "zod";
 
 type ZodIssueLike = {
@@ -63,24 +63,25 @@ function mapIssues(
   return result;
 }
 
-export function zodResolver<T extends z.ZodType>(
-  schema: T,
-  schemaOptions?: Record<string, unknown>,
+export function zodResolver<TValues extends FieldValues>(
+  schema: z.ZodType<TValues>,
+  schemaOptions?: Parameters<z.ZodType<TValues>["parse"]>[1],
   resolverOptions: { mode?: "sync" | "async"; raw?: boolean } = {},
-) {
-  return async (values: unknown, _context: unknown, options: any) => {
+): Resolver<TValues> {
+  return async (values, _context, options) => {
     try {
       const parsed =
         resolverOptions.mode === "sync"
-          ? (schema as any).parse(values, schemaOptions)
-          : await (schema as any).parseAsync(values, schemaOptions);
+          ? schema.parse(values, schemaOptions)
+          : await schema.parseAsync(values, schemaOptions);
 
       if (options.shouldUseNativeValidation) validateFieldsNatively({}, options);
 
       return { errors: {}, values: resolverOptions.raw ? values : parsed };
-    } catch (error: any) {
+    } catch (error: unknown) {
       // Zod v4 uses `issues`; Zod v3 used `errors`. Check both for safety.
-      const issues = error?.issues ?? error?.errors;
+      const validationError = error as { issues?: unknown; errors?: unknown } | null | undefined;
+      const issues = validationError?.issues ?? validationError?.errors;
       if (Array.isArray(issues)) {
         return {
           values: {},

@@ -1,14 +1,10 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useContext } from "react";
 import IntlMessageFormat from "intl-messageformat";
-import {
-  getIntlLocale,
-  isLocale,
-  isRtlLocale,
-  type Locale,
-} from "@/lib/i18n-config";
+import { getIntlLocale, isLocale, type Locale } from "@/lib/i18n-config";
 import { flattenNamespaces, type FlatMessages, type NamespaceMessages } from "@/lib/i18n-flatten";
 
 export type I18nValue = string | number | Date;
+
 export type I18nValues = Record<string, I18nValue>;
 
 type I18nContextType = {
@@ -34,6 +30,7 @@ const englishMessages = flattenNamespaces(
 );
 
 const messageCache: Partial<Record<Locale, FlatMessages>> = { en: englishMessages };
+
 const localeLoading = new Map<Locale, Promise<FlatMessages>>();
 
 export async function loadLocaleMessages(locale: Locale): Promise<FlatMessages> {
@@ -96,56 +93,6 @@ function syncLocaleToAccount(locale: Locale): void {
   }).catch(() => undefined);
 }
 
-export function I18nProvider({ children }: { children: React.ReactNode }) {
-  const [locale, setLocaleState] = useState<Locale>(() => readPersistedLocale() ?? "en");
-  const [loadedLocale, setLoadedLocale] = useState<Locale>("en");
-
-  useEffect(() => {
-    let active = true;
-    void loadLocaleMessages(locale).then(() => {
-      if (active) setLoadedLocale(locale);
-    }).catch(() => {
-      if (active) setLoadedLocale("en");
-    });
-    return () => {
-      active = false;
-    };
-  }, [locale]);
-
-  useEffect(() => {
-    if (typeof document === "undefined") return;
-    document.documentElement.dir = isRtlLocale(locale) ? "rtl" : "ltr";
-    document.documentElement.lang = getIntlLocale(locale);
-  }, [locale]);
-
-  useEffect(() => {
-    if (typeof window === "undefined" || readPersistedLocale()) return;
-    void fetch("/api/users/me", { credentials: "include" })
-      .then((response) => response.ok ? response.json() as Promise<{ locale?: string }> : null)
-      .then((profile) => {
-        if (profile?.locale && isLocale(profile.locale)) {
-          setLocaleState(profile.locale);
-          window.localStorage.setItem("novamail-locale", profile.locale);
-        }
-      })
-      .catch(() => undefined);
-  }, []);
-
-  const setLocale = (nextLocale: Locale, options?: { syncAccount?: boolean }) => {
-    setLocaleState(nextLocale);
-    if (typeof window !== "undefined") window.localStorage.setItem("novamail-locale", nextLocale);
-    if (options?.syncAccount !== false) syncLocaleToAccount(nextLocale);
-  };
-
-  const contextValue = useMemo<I18nContextType>(() => ({
-    locale,
-    setLocale,
-    t: (key, values) => translateForLocale(loadedLocale === locale ? locale : "en", key, values),
-  }), [locale, loadedLocale]);
-
-  return <I18nContext.Provider value={contextValue}>{children}</I18nContext.Provider>;
-}
-
 const I18nContext = createContext<I18nContextType | null>(null);
 
 export function useI18n(): I18nContextType {
@@ -153,3 +100,7 @@ export function useI18n(): I18nContextType {
   if (!context) throw new Error("useI18n must be used within I18nProvider");
   return context;
 }
+
+export { readPersistedLocale, syncLocaleToAccount, I18nContext };
+
+export type { I18nContextType };

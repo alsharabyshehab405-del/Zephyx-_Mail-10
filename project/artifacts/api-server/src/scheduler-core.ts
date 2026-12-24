@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { db, emailDispatchOutboxTable } from "@workspace/db";
+import { db } from "@workspace/db";
 import { publishOutboxJob, releasePublishingOutboxJob, reserveDueOutboxJobs } from "./lib/outbox.js";
 import { loadQueueConfig, type QueueRuntimeConfig } from "./lib/queue-config.js";
 import { reconcileOpenFollowUps } from "./modules/productivity/productivity.service.js";

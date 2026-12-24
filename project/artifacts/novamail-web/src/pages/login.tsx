@@ -72,7 +72,7 @@ export default function Login() {
         form.reset();
         setLocation("/", { replace: true });
       },
-      onError: (error: unknown) => {
+      onError: () => {
         form.setValue("password", "");
         setLoginError(t("login.invalidCredentials"));
         toast({ title: t("common.error"), description: t("login.invalidCredentials"), variant: "destructive" });

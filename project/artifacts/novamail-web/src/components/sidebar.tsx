@@ -47,7 +47,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const { t } = useI18n();
   const [location, setLocation] = useLocation();
   const [accountId] = useMailboxSelection();
-  const { user, accessToken } = useAuth();
+  const { user } = useAuth();
   const { data: stats } = useGetInboxStats({
     query: { queryKey: [...getGetInboxStatsQueryKey(), user?.id, accountId], enabled: Boolean(user) },
     request: { headers: { "X-Mailbox-Id": accountId } },
@@ -106,6 +106,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       <nav className="flex-1 space-y-1 overflow-y-auto" aria-label={t("navigation.primary")}>
+        <div className="mb-2 flex flex-wrap gap-2 border-b border-slate-700 pb-3">
+          <Link href="/outlook" className="flex flex-1 items-center justify-center gap-1 rounded-xl bg-blue-500/15 px-2 py-2 text-sm font-medium text-blue-200">
+            <span className="size-2 rounded-full bg-blue-400" />Outlook
+          </Link>
+          <Link href="/gmail" className="flex flex-1 items-center justify-center gap-1 rounded-xl bg-rose-500/15 px-2 py-2 text-sm font-medium text-rose-200">
+            <span className="size-2 rounded-full bg-rose-400" />Gmail
+          </Link>
+        </div>
+        <div className="flex flex-wrap gap-1 border-b border-slate-700 pb-2 text-sm">
+          {([["memory","memory.title"],["folders","inbox.folders"],["contacts","provider.contacts"],["outbox","provider.outbox"]] as const).map(([path,label])=>
+            <Link key={path} className="rounded-lg px-2 py-2 hover:bg-violet-500/15" href={"/"+path}>{t(label)}</Link>)}
+        </div>
         {navItems.map((item) => {
           const Icon = item.icon;
           const isFolderRoute = item.id === currentFolder && location.startsWith("/folder/");
@@ -148,7 +160,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   type="button"
                   key={folder.id}
-                  onClick={() => goTo(folder.id, `/f/${folder.id}`)}
+                  onClick={() => goTo(folder.id, `/folder/${encodeURIComponent(folder.id)}`)}
                   className={cn(
                     "w-full flex items-center justify-between px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors",
                     isActive ? "bg-slate-800 text-white" : "text-slate-400 hover:text-slate-100 hover:ring-1 hover:ring-slate-700/80",

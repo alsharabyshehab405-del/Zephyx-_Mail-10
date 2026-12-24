@@ -56,7 +56,6 @@ function hashIpAddress(ip: string): string {
 
 export function toPublicUser(user: User) {
   // Never expose password hashes, encrypted TOTP secrets, or recovery-code hashes.
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const {
     passwordHash,
     twoFactorSecretEncrypted,

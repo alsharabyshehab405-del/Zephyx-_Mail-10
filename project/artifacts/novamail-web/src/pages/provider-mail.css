@@ -1,0 +1,106 @@
+div[data-provider="zephyx"] { --mail-accent: #8b5cf6; }
+main[data-provider="outlook"] { --mail-accent: #2563eb; }
+main[data-provider="gmail"] { --mail-accent: #e11d48; }
+:is(main[data-provider],div[data-provider="zephyx"]) .novamail-email-row[data-unread="true"] {
+  box-shadow: inset 3px 0 var(--mail-accent);
+  background-color: color-mix(in srgb, var(--mail-accent) 6%, transparent);
+}
+:is(main[data-provider],div[data-provider="zephyx"])[dir="rtl"] .novamail-email-row[data-unread="true"] {
+  box-shadow: inset -3px 0 var(--mail-accent);
+}
+:is(main[data-provider],div[data-provider="zephyx"]) .novamail-email-row:focus-visible {
+  outline: 2px solid var(--mail-accent);
+  outline-offset: -2px;
+}
+:is(main[data-provider],div[data-provider="zephyx"]) .provider-safety > summary {
+  border-radius: .8rem;
+  background: color-mix(in srgb, var(--mail-accent) 8%, transparent);
+  padding: .7rem .9rem;
+}
+:is(main[data-provider],div[data-provider="zephyx"]) .novamail-reader-meta .email-address {
+  direction: ltr;
+  unicode-bidi: isolate;
+  word-break: normal;
+  overflow-wrap: anywhere;
+  font-size: .8rem;
+}
+:is(main[data-provider],div[data-provider="zephyx"]) .novamail-reader-toolbar [data-testid="spam-action-button"],
+:is(main[data-provider],div[data-provider="zephyx"]) .novamail-reader-toolbar::after { display: none; }
+:is(main[data-provider],div[data-provider="zephyx"]) .novamail-reader-toolbar {
+  flex: none;
+  justify-content: space-evenly;
+  gap: 0;
+  padding: 4px !important;
+  min-height: 52px;
+}
+:is(main[data-provider],div[data-provider="zephyx"]) .novamail-reader-toolbar > div { display: contents; }
+:is(main[data-provider],div[data-provider="zephyx"]) .novamail-reader-toolbar [data-orientation="vertical"] { display: none; }
+:is(main[data-provider],div[data-provider="zephyx"]) .novamail-reader-toolbar button {
+  flex: 1 1 0;
+  max-width: 64px;
+  min-width: 32px;
+  height: 44px;
+}
+div.provider-tools {
+  display: grid;
+  gap: .45rem;
+  width: min(21rem, 92vw);
+  max-height: min(74dvh, var(--radix-popover-content-available-height));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 1rem;
+}
+.provider-tools > div { flex-wrap: wrap; padding-block: .4rem; border-bottom: 1px solid currentColor; }
+.provider-tools :is(input,select,button) { max-width: 100%; min-height: 42px; width: 100%; }
+.provider-tools button { justify-content: start; height: auto; white-space: normal; text-align: start; }
+@media (max-width: 767px) {
+  :is(main[data-provider],div[data-provider="zephyx"]):has([data-reading="true"]) > :is(header,.provider-focus,.provider-dock) {
+    display: none;
+  }
+  :is(main[data-provider],div[data-provider="zephyx"]) .provider-dock { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); }
+  :is(main[data-provider],div[data-provider="zephyx"]) .provider-dock button {
+    min-width: 0;
+    padding-inline: 0;
+    font-size: .6875rem;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  :is(main[data-provider],div[data-provider="zephyx"]) .provider-dock button span { padding-inline: .5rem; }
+  :is(main[data-provider],div[data-provider="zephyx"]) .novamail-global-reader .novamail-reader-stack { gap: .8rem !important; }
+  :is(main[data-provider],div[data-provider="zephyx"]) .novamail-global-reader .novamail-reader-subject {
+    font-size: 1.125rem !important;
+    line-height: 1.45 !important;
+    overflow-wrap: anywhere;
+  }
+  :is(main[data-provider],div[data-provider="zephyx"]) .novamail-global-reader .novamail-reader-meta {
+    gap: .25rem !important;
+    padding: .5rem !important;
+    background: transparent;
+  }
+  :is(main[data-provider],div[data-provider="zephyx"]) .novamail-reader-meta .email-date { font-size: .75rem; }
+  :is(main[data-provider],div[data-provider="zephyx"]) .novamail-reader-meta span { overflow-wrap: anywhere; }
+}
+
+.zephyx-plain-text {
+  white-space: pre-wrap;
+  line-height: 1.8;
+  unicode-bidi: plaintext;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.zephyx-plain-text bdi { direction: ltr; unicode-bidi: isolate; }
+.zephyx-plain-text .zephyx-address-line {
+  display: block;
+  margin-block: .35rem;
+  padding: .45rem .65rem;
+  border-inline-start: 2px solid var(--mail-accent, currentColor);
+  background: rgb(110 135 180 / .09);
+  font-size: .9em;
+  text-align: left;
+  user-select: all;
+}
+:is(main[data-provider],div[data-provider="zephyx"])[dir="rtl"] :is(.novamail-email-row, .novamail-email-row > div, .novamail-email-sender, .novamail-email-subject, .novamail-email-preview, .novamail-reader-meta, .novamail-reader-meta > div, .provider-safety > summary) {
+  direction: rtl !important;
+  text-align: right !important;
+}

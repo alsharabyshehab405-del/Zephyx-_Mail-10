@@ -39,6 +39,8 @@ export type GmailConnectionMinAggregateOutputType = {
   tokenExpiry: Date | null
   scope: string | null
   tokenType: string | null
+  outlookSyncCursor: string | null
+  outlookSyncDueAt: Date | null
   lastHistoryId: string | null
   lastSyncedAt: Date | null
   createdAt: Date | null
@@ -60,6 +62,8 @@ export type GmailConnectionMaxAggregateOutputType = {
   tokenExpiry: Date | null
   scope: string | null
   tokenType: string | null
+  outlookSyncCursor: string | null
+  outlookSyncDueAt: Date | null
   lastHistoryId: string | null
   lastSyncedAt: Date | null
   createdAt: Date | null
@@ -81,6 +85,8 @@ export type GmailConnectionCountAggregateOutputType = {
   tokenExpiry: number
   scope: number
   tokenType: number
+  outlookSyncCursor: number
+  outlookSyncDueAt: number
   lastHistoryId: number
   lastSyncedAt: number
   createdAt: number
@@ -104,6 +110,8 @@ export type GmailConnectionMinAggregateInputType = {
   tokenExpiry?: true
   scope?: true
   tokenType?: true
+  outlookSyncCursor?: true
+  outlookSyncDueAt?: true
   lastHistoryId?: true
   lastSyncedAt?: true
   createdAt?: true
@@ -125,6 +133,8 @@ export type GmailConnectionMaxAggregateInputType = {
   tokenExpiry?: true
   scope?: true
   tokenType?: true
+  outlookSyncCursor?: true
+  outlookSyncDueAt?: true
   lastHistoryId?: true
   lastSyncedAt?: true
   createdAt?: true
@@ -146,6 +156,8 @@ export type GmailConnectionCountAggregateInputType = {
   tokenExpiry?: true
   scope?: true
   tokenType?: true
+  outlookSyncCursor?: true
+  outlookSyncDueAt?: true
   lastHistoryId?: true
   lastSyncedAt?: true
   createdAt?: true
@@ -240,6 +252,8 @@ export type GmailConnectionGroupByOutputType = {
   tokenExpiry: Date | null
   scope: string | null
   tokenType: string | null
+  outlookSyncCursor: string | null
+  outlookSyncDueAt: Date | null
   lastHistoryId: string | null
   lastSyncedAt: Date | null
   createdAt: Date
@@ -282,6 +296,8 @@ export type GmailConnectionWhereInput = {
   tokenExpiry?: Prisma.DateTimeNullableFilter<"GmailConnection"> | Date | string | null
   scope?: Prisma.StringNullableFilter<"GmailConnection"> | string | null
   tokenType?: Prisma.StringNullableFilter<"GmailConnection"> | string | null
+  outlookSyncCursor?: Prisma.StringNullableFilter<"GmailConnection"> | string | null
+  outlookSyncDueAt?: Prisma.DateTimeNullableFilter<"GmailConnection"> | Date | string | null
   lastHistoryId?: Prisma.StringNullableFilter<"GmailConnection"> | string | null
   lastSyncedAt?: Prisma.DateTimeNullableFilter<"GmailConnection"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"GmailConnection"> | Date | string
@@ -310,6 +326,8 @@ export type GmailConnectionOrderByWithRelationInput = {
   tokenExpiry?: Prisma.SortOrderInput | Prisma.SortOrder
   scope?: Prisma.SortOrderInput | Prisma.SortOrder
   tokenType?: Prisma.SortOrderInput | Prisma.SortOrder
+  outlookSyncCursor?: Prisma.SortOrderInput | Prisma.SortOrder
+  outlookSyncDueAt?: Prisma.SortOrderInput | Prisma.SortOrder
   lastHistoryId?: Prisma.SortOrderInput | Prisma.SortOrder
   lastSyncedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
@@ -342,6 +360,8 @@ export type GmailConnectionWhereUniqueInput = Prisma.AtLeast<{
   tokenExpiry?: Prisma.DateTimeNullableFilter<"GmailConnection"> | Date | string | null
   scope?: Prisma.StringNullableFilter<"GmailConnection"> | string | null
   tokenType?: Prisma.StringNullableFilter<"GmailConnection"> | string | null
+  outlookSyncCursor?: Prisma.StringNullableFilter<"GmailConnection"> | string | null
+  outlookSyncDueAt?: Prisma.DateTimeNullableFilter<"GmailConnection"> | Date | string | null
   lastHistoryId?: Prisma.StringNullableFilter<"GmailConnection"> | string | null
   lastSyncedAt?: Prisma.DateTimeNullableFilter<"GmailConnection"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"GmailConnection"> | Date | string
@@ -370,6 +390,8 @@ export type GmailConnectionOrderByWithAggregationInput = {
   tokenExpiry?: Prisma.SortOrderInput | Prisma.SortOrder
   scope?: Prisma.SortOrderInput | Prisma.SortOrder
   tokenType?: Prisma.SortOrderInput | Prisma.SortOrder
+  outlookSyncCursor?: Prisma.SortOrderInput | Prisma.SortOrder
+  outlookSyncDueAt?: Prisma.SortOrderInput | Prisma.SortOrder
   lastHistoryId?: Prisma.SortOrderInput | Prisma.SortOrder
   lastSyncedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
@@ -397,6 +419,8 @@ export type GmailConnectionScalarWhereWithAggregatesInput = {
   tokenExpiry?: Prisma.DateTimeNullableWithAggregatesFilter<"GmailConnection"> | Date | string | null
   scope?: Prisma.StringNullableWithAggregatesFilter<"GmailConnection"> | string | null
   tokenType?: Prisma.StringNullableWithAggregatesFilter<"GmailConnection"> | string | null
+  outlookSyncCursor?: Prisma.StringNullableWithAggregatesFilter<"GmailConnection"> | string | null
+  outlookSyncDueAt?: Prisma.DateTimeNullableWithAggregatesFilter<"GmailConnection"> | Date | string | null
   lastHistoryId?: Prisma.StringNullableWithAggregatesFilter<"GmailConnection"> | string | null
   lastSyncedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"GmailConnection"> | Date | string | null
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"GmailConnection"> | Date | string
@@ -417,6 +441,8 @@ export type GmailConnectionCreateInput = {
   tokenExpiry?: Date | string | null
   scope?: string | null
   tokenType?: string | null
+  outlookSyncCursor?: string | null
+  outlookSyncDueAt?: Date | string | null
   lastHistoryId?: string | null
   lastSyncedAt?: Date | string | null
   createdAt?: Date | string
@@ -445,6 +471,8 @@ export type GmailConnectionUncheckedCreateInput = {
   tokenExpiry?: Date | string | null
   scope?: string | null
   tokenType?: string | null
+  outlookSyncCursor?: string | null
+  outlookSyncDueAt?: Date | string | null
   lastHistoryId?: string | null
   lastSyncedAt?: Date | string | null
   createdAt?: Date | string
@@ -471,6 +499,8 @@ export type GmailConnectionUpdateInput = {
   tokenExpiry?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   scope?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   tokenType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outlookSyncCursor?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outlookSyncDueAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lastHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -499,6 +529,8 @@ export type GmailConnectionUncheckedUpdateInput = {
   tokenExpiry?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   scope?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   tokenType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outlookSyncCursor?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outlookSyncDueAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lastHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -526,6 +558,8 @@ export type GmailConnectionCreateManyInput = {
   tokenExpiry?: Date | string | null
   scope?: string | null
   tokenType?: string | null
+  outlookSyncCursor?: string | null
+  outlookSyncDueAt?: Date | string | null
   lastHistoryId?: string | null
   lastSyncedAt?: Date | string | null
   createdAt?: Date | string
@@ -546,6 +580,8 @@ export type GmailConnectionUpdateManyMutationInput = {
   tokenExpiry?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   scope?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   tokenType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outlookSyncCursor?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outlookSyncDueAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lastHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -567,6 +603,8 @@ export type GmailConnectionUncheckedUpdateManyInput = {
   tokenExpiry?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   scope?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   tokenType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outlookSyncCursor?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outlookSyncDueAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lastHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -608,6 +646,8 @@ export type GmailConnectionCountOrderByAggregateInput = {
   tokenExpiry?: Prisma.SortOrder
   scope?: Prisma.SortOrder
   tokenType?: Prisma.SortOrder
+  outlookSyncCursor?: Prisma.SortOrder
+  outlookSyncDueAt?: Prisma.SortOrder
   lastHistoryId?: Prisma.SortOrder
   lastSyncedAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
@@ -629,6 +669,8 @@ export type GmailConnectionMaxOrderByAggregateInput = {
   tokenExpiry?: Prisma.SortOrder
   scope?: Prisma.SortOrder
   tokenType?: Prisma.SortOrder
+  outlookSyncCursor?: Prisma.SortOrder
+  outlookSyncDueAt?: Prisma.SortOrder
   lastHistoryId?: Prisma.SortOrder
   lastSyncedAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
@@ -650,6 +692,8 @@ export type GmailConnectionMinOrderByAggregateInput = {
   tokenExpiry?: Prisma.SortOrder
   scope?: Prisma.SortOrder
   tokenType?: Prisma.SortOrder
+  outlookSyncCursor?: Prisma.SortOrder
+  outlookSyncDueAt?: Prisma.SortOrder
   lastHistoryId?: Prisma.SortOrder
   lastSyncedAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
@@ -808,6 +852,8 @@ export type GmailConnectionCreateWithoutUserInput = {
   tokenExpiry?: Date | string | null
   scope?: string | null
   tokenType?: string | null
+  outlookSyncCursor?: string | null
+  outlookSyncDueAt?: Date | string | null
   lastHistoryId?: string | null
   lastSyncedAt?: Date | string | null
   createdAt?: Date | string
@@ -834,6 +880,8 @@ export type GmailConnectionUncheckedCreateWithoutUserInput = {
   tokenExpiry?: Date | string | null
   scope?: string | null
   tokenType?: string | null
+  outlookSyncCursor?: string | null
+  outlookSyncDueAt?: Date | string | null
   lastHistoryId?: string | null
   lastSyncedAt?: Date | string | null
   createdAt?: Date | string
@@ -890,6 +938,8 @@ export type GmailConnectionScalarWhereInput = {
   tokenExpiry?: Prisma.DateTimeNullableFilter<"GmailConnection"> | Date | string | null
   scope?: Prisma.StringNullableFilter<"GmailConnection"> | string | null
   tokenType?: Prisma.StringNullableFilter<"GmailConnection"> | string | null
+  outlookSyncCursor?: Prisma.StringNullableFilter<"GmailConnection"> | string | null
+  outlookSyncDueAt?: Prisma.DateTimeNullableFilter<"GmailConnection"> | Date | string | null
   lastHistoryId?: Prisma.StringNullableFilter<"GmailConnection"> | string | null
   lastSyncedAt?: Prisma.DateTimeNullableFilter<"GmailConnection"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"GmailConnection"> | Date | string
@@ -910,6 +960,8 @@ export type GmailConnectionCreateWithoutEmailsInput = {
   tokenExpiry?: Date | string | null
   scope?: string | null
   tokenType?: string | null
+  outlookSyncCursor?: string | null
+  outlookSyncDueAt?: Date | string | null
   lastHistoryId?: string | null
   lastSyncedAt?: Date | string | null
   createdAt?: Date | string
@@ -937,6 +989,8 @@ export type GmailConnectionUncheckedCreateWithoutEmailsInput = {
   tokenExpiry?: Date | string | null
   scope?: string | null
   tokenType?: string | null
+  outlookSyncCursor?: string | null
+  outlookSyncDueAt?: Date | string | null
   lastHistoryId?: string | null
   lastSyncedAt?: Date | string | null
   createdAt?: Date | string
@@ -978,6 +1032,8 @@ export type GmailConnectionUpdateWithoutEmailsInput = {
   tokenExpiry?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   scope?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   tokenType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outlookSyncCursor?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outlookSyncDueAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lastHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1005,6 +1061,8 @@ export type GmailConnectionUncheckedUpdateWithoutEmailsInput = {
   tokenExpiry?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   scope?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   tokenType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outlookSyncCursor?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outlookSyncDueAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lastHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1030,6 +1088,8 @@ export type GmailConnectionCreateWithoutThreatAnalysesInput = {
   tokenExpiry?: Date | string | null
   scope?: string | null
   tokenType?: string | null
+  outlookSyncCursor?: string | null
+  outlookSyncDueAt?: Date | string | null
   lastHistoryId?: string | null
   lastSyncedAt?: Date | string | null
   createdAt?: Date | string
@@ -1057,6 +1117,8 @@ export type GmailConnectionUncheckedCreateWithoutThreatAnalysesInput = {
   tokenExpiry?: Date | string | null
   scope?: string | null
   tokenType?: string | null
+  outlookSyncCursor?: string | null
+  outlookSyncDueAt?: Date | string | null
   lastHistoryId?: string | null
   lastSyncedAt?: Date | string | null
   createdAt?: Date | string
@@ -1098,6 +1160,8 @@ export type GmailConnectionUpdateWithoutThreatAnalysesInput = {
   tokenExpiry?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   scope?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   tokenType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outlookSyncCursor?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outlookSyncDueAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lastHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1125,6 +1189,8 @@ export type GmailConnectionUncheckedUpdateWithoutThreatAnalysesInput = {
   tokenExpiry?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   scope?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   tokenType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outlookSyncCursor?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outlookSyncDueAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lastHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1150,6 +1216,8 @@ export type GmailConnectionCreateWithoutEmailFollowUpsInput = {
   tokenExpiry?: Date | string | null
   scope?: string | null
   tokenType?: string | null
+  outlookSyncCursor?: string | null
+  outlookSyncDueAt?: Date | string | null
   lastHistoryId?: string | null
   lastSyncedAt?: Date | string | null
   createdAt?: Date | string
@@ -1177,6 +1245,8 @@ export type GmailConnectionUncheckedCreateWithoutEmailFollowUpsInput = {
   tokenExpiry?: Date | string | null
   scope?: string | null
   tokenType?: string | null
+  outlookSyncCursor?: string | null
+  outlookSyncDueAt?: Date | string | null
   lastHistoryId?: string | null
   lastSyncedAt?: Date | string | null
   createdAt?: Date | string
@@ -1218,6 +1288,8 @@ export type GmailConnectionUpdateWithoutEmailFollowUpsInput = {
   tokenExpiry?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   scope?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   tokenType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outlookSyncCursor?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outlookSyncDueAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lastHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1245,6 +1317,8 @@ export type GmailConnectionUncheckedUpdateWithoutEmailFollowUpsInput = {
   tokenExpiry?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   scope?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   tokenType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outlookSyncCursor?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outlookSyncDueAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lastHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1270,6 +1344,8 @@ export type GmailConnectionCreateWithoutActiveWorkspacePreferencesInput = {
   tokenExpiry?: Date | string | null
   scope?: string | null
   tokenType?: string | null
+  outlookSyncCursor?: string | null
+  outlookSyncDueAt?: Date | string | null
   lastHistoryId?: string | null
   lastSyncedAt?: Date | string | null
   createdAt?: Date | string
@@ -1297,6 +1373,8 @@ export type GmailConnectionUncheckedCreateWithoutActiveWorkspacePreferencesInput
   tokenExpiry?: Date | string | null
   scope?: string | null
   tokenType?: string | null
+  outlookSyncCursor?: string | null
+  outlookSyncDueAt?: Date | string | null
   lastHistoryId?: string | null
   lastSyncedAt?: Date | string | null
   createdAt?: Date | string
@@ -1338,6 +1416,8 @@ export type GmailConnectionUpdateWithoutActiveWorkspacePreferencesInput = {
   tokenExpiry?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   scope?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   tokenType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outlookSyncCursor?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outlookSyncDueAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lastHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1365,6 +1445,8 @@ export type GmailConnectionUncheckedUpdateWithoutActiveWorkspacePreferencesInput
   tokenExpiry?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   scope?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   tokenType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outlookSyncCursor?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outlookSyncDueAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lastHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1390,6 +1472,8 @@ export type GmailConnectionCreateWithoutTasksInput = {
   tokenExpiry?: Date | string | null
   scope?: string | null
   tokenType?: string | null
+  outlookSyncCursor?: string | null
+  outlookSyncDueAt?: Date | string | null
   lastHistoryId?: string | null
   lastSyncedAt?: Date | string | null
   createdAt?: Date | string
@@ -1417,6 +1501,8 @@ export type GmailConnectionUncheckedCreateWithoutTasksInput = {
   tokenExpiry?: Date | string | null
   scope?: string | null
   tokenType?: string | null
+  outlookSyncCursor?: string | null
+  outlookSyncDueAt?: Date | string | null
   lastHistoryId?: string | null
   lastSyncedAt?: Date | string | null
   createdAt?: Date | string
@@ -1458,6 +1544,8 @@ export type GmailConnectionUpdateWithoutTasksInput = {
   tokenExpiry?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   scope?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   tokenType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outlookSyncCursor?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outlookSyncDueAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lastHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1485,6 +1573,8 @@ export type GmailConnectionUncheckedUpdateWithoutTasksInput = {
   tokenExpiry?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   scope?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   tokenType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outlookSyncCursor?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outlookSyncDueAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lastHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1510,6 +1600,8 @@ export type GmailConnectionCreateWithoutCalendarEventsInput = {
   tokenExpiry?: Date | string | null
   scope?: string | null
   tokenType?: string | null
+  outlookSyncCursor?: string | null
+  outlookSyncDueAt?: Date | string | null
   lastHistoryId?: string | null
   lastSyncedAt?: Date | string | null
   createdAt?: Date | string
@@ -1537,6 +1629,8 @@ export type GmailConnectionUncheckedCreateWithoutCalendarEventsInput = {
   tokenExpiry?: Date | string | null
   scope?: string | null
   tokenType?: string | null
+  outlookSyncCursor?: string | null
+  outlookSyncDueAt?: Date | string | null
   lastHistoryId?: string | null
   lastSyncedAt?: Date | string | null
   createdAt?: Date | string
@@ -1578,6 +1672,8 @@ export type GmailConnectionUpdateWithoutCalendarEventsInput = {
   tokenExpiry?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   scope?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   tokenType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outlookSyncCursor?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outlookSyncDueAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lastHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1605,6 +1701,8 @@ export type GmailConnectionUncheckedUpdateWithoutCalendarEventsInput = {
   tokenExpiry?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   scope?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   tokenType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outlookSyncCursor?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outlookSyncDueAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lastHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1630,6 +1728,8 @@ export type GmailConnectionCreateManyUserInput = {
   tokenExpiry?: Date | string | null
   scope?: string | null
   tokenType?: string | null
+  outlookSyncCursor?: string | null
+  outlookSyncDueAt?: Date | string | null
   lastHistoryId?: string | null
   lastSyncedAt?: Date | string | null
   createdAt?: Date | string
@@ -1650,6 +1750,8 @@ export type GmailConnectionUpdateWithoutUserInput = {
   tokenExpiry?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   scope?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   tokenType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outlookSyncCursor?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outlookSyncDueAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lastHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1676,6 +1778,8 @@ export type GmailConnectionUncheckedUpdateWithoutUserInput = {
   tokenExpiry?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   scope?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   tokenType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outlookSyncCursor?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outlookSyncDueAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lastHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1702,6 +1806,8 @@ export type GmailConnectionUncheckedUpdateManyWithoutUserInput = {
   tokenExpiry?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   scope?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   tokenType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outlookSyncCursor?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outlookSyncDueAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lastHistoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1799,6 +1905,8 @@ export type GmailConnectionSelect<ExtArgs extends runtime.Types.Extensions.Inter
   tokenExpiry?: boolean
   scope?: boolean
   tokenType?: boolean
+  outlookSyncCursor?: boolean
+  outlookSyncDueAt?: boolean
   lastHistoryId?: boolean
   lastSyncedAt?: boolean
   createdAt?: boolean
@@ -1828,6 +1936,8 @@ export type GmailConnectionSelectCreateManyAndReturn<ExtArgs extends runtime.Typ
   tokenExpiry?: boolean
   scope?: boolean
   tokenType?: boolean
+  outlookSyncCursor?: boolean
+  outlookSyncDueAt?: boolean
   lastHistoryId?: boolean
   lastSyncedAt?: boolean
   createdAt?: boolean
@@ -1850,6 +1960,8 @@ export type GmailConnectionSelectUpdateManyAndReturn<ExtArgs extends runtime.Typ
   tokenExpiry?: boolean
   scope?: boolean
   tokenType?: boolean
+  outlookSyncCursor?: boolean
+  outlookSyncDueAt?: boolean
   lastHistoryId?: boolean
   lastSyncedAt?: boolean
   createdAt?: boolean
@@ -1872,13 +1984,15 @@ export type GmailConnectionSelectScalar = {
   tokenExpiry?: boolean
   scope?: boolean
   tokenType?: boolean
+  outlookSyncCursor?: boolean
+  outlookSyncDueAt?: boolean
   lastHistoryId?: boolean
   lastSyncedAt?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }
 
-export type GmailConnectionOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "userId" | "provider" | "externalAccountId" | "emailAddress" | "displayName" | "scopes" | "syncStatus" | "gmailEmail" | "encryptedAccessToken" | "encryptedRefreshToken" | "tokenExpiry" | "scope" | "tokenType" | "lastHistoryId" | "lastSyncedAt" | "createdAt" | "updatedAt", ExtArgs["result"]["gmailConnection"]>
+export type GmailConnectionOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "userId" | "provider" | "externalAccountId" | "emailAddress" | "displayName" | "scopes" | "syncStatus" | "gmailEmail" | "encryptedAccessToken" | "encryptedRefreshToken" | "tokenExpiry" | "scope" | "tokenType" | "outlookSyncCursor" | "outlookSyncDueAt" | "lastHistoryId" | "lastSyncedAt" | "createdAt" | "updatedAt", ExtArgs["result"]["gmailConnection"]>
 export type GmailConnectionInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   emails?: boolean | Prisma.GmailConnection$emailsArgs<ExtArgs>
@@ -1922,6 +2036,8 @@ export type $GmailConnectionPayload<ExtArgs extends runtime.Types.Extensions.Int
     tokenExpiry: Date | null
     scope: string | null
     tokenType: string | null
+    outlookSyncCursor: string | null
+    outlookSyncDueAt: Date | null
     lastHistoryId: string | null
     lastSyncedAt: Date | null
     createdAt: Date
@@ -2370,6 +2486,8 @@ export interface GmailConnectionFieldRefs {
   readonly tokenExpiry: Prisma.FieldRef<"GmailConnection", 'DateTime'>
   readonly scope: Prisma.FieldRef<"GmailConnection", 'String'>
   readonly tokenType: Prisma.FieldRef<"GmailConnection", 'String'>
+  readonly outlookSyncCursor: Prisma.FieldRef<"GmailConnection", 'String'>
+  readonly outlookSyncDueAt: Prisma.FieldRef<"GmailConnection", 'DateTime'>
   readonly lastHistoryId: Prisma.FieldRef<"GmailConnection", 'String'>
   readonly lastSyncedAt: Prisma.FieldRef<"GmailConnection", 'DateTime'>
   readonly createdAt: Prisma.FieldRef<"GmailConnection", 'DateTime'>
